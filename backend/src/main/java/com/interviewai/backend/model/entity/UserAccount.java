@@ -68,7 +68,7 @@ public class UserAccount {
     private Integer dailyQuestClaimsCount;
 
     @Column(name = "session_version", nullable = false)
-    private int sessionVersion;
+    private int credentialVersion;
 
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(name = "user_roles", joinColumns = @JoinColumn(name = "user_id"),
@@ -94,13 +94,13 @@ public class UserAccount {
     public String getPasswordHash() { return passwordHash; }
     public Integer getLastCourseId() { return lastCourseId; }
     public Integer getLastChapterId() { return lastChapterId; }
-    public int getSessionVersion() { return sessionVersion; }
+    public int getCredentialVersion() { return credentialVersion; }
 
     public void assignRole(Role role) {
         roles.clear();
         roles.add(role);
         legacyRole = role.getName();
-        sessionVersion++;
+        credentialVersion++;
     }
 
     public void setEmail(String email) {
@@ -109,7 +109,7 @@ public class UserAccount {
 
     public void changeActive(boolean active) {
         this.active = active;
-        sessionVersion++;
+        credentialVersion++;
     }
 
     public void addRole(Role role) {

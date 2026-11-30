@@ -14,6 +14,7 @@ import com.interviewai.backend.repository.ProgressRepository;
 import com.interviewai.backend.repository.ProgressRepository.XpEvent;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -28,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 
 @Service
+@PreAuthorize("isAuthenticated() and principal.userId == #userId")
 public class ProgressService {
 
     private static final List<String> ANSWERED = List.of("COMPLETED", "INCORRECT");
@@ -60,6 +62,7 @@ public class ProgressService {
                 courses.countByUserId(userId), estimateTime(userId, answered), recentXp(userId, today));
     }
 
+    @PreAuthorize("isAuthenticated()")
     public List<LeaderboardEntry> leaderboard() {
         return progress.leaderboard(PageRequest.of(0, 20));
     }

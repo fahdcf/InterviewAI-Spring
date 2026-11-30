@@ -16,7 +16,6 @@ import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -27,8 +26,8 @@ public class ApiDocumentationConfig {
     OpenAPI apiDescription() {
         return new OpenAPI().info(new Info().title("InterviewAI API").version("v1")
                 .description("""
-                        JavaFX calls this API using a session cookie. Fetch /api/v1/auth/csrf before each write,
-                        send its token in the returned header, and retain cookies after sign-in.
+                        Send the access token returned by login as Authorization: Bearer <access token>.
+                        Logout revokes the current access token.
                         Course jobs use QUEUED, RUNNING, SUCCEEDED, FAILED and INTERRUPTED states.
                         Attempts use QUEUED, RUNNING, GRADED and FAILED states. Poll until a terminal state.
                         Reuse the same requestId when retrying an operation after a lost response.
@@ -36,10 +35,8 @@ public class ApiDocumentationConfig {
                         Resource IDs are restricted to the signed-in owner or an authorized administrator.
                         """))
                 .components(new Components()
-                        .addSecuritySchemes("session", new SecurityScheme().type(SecurityScheme.Type.APIKEY)
-                                .in(SecurityScheme.In.COOKIE).name("JSESSIONID"))
-                        .addSecuritySchemes("csrf", new SecurityScheme().type(SecurityScheme.Type.APIKEY)
-                                .in(SecurityScheme.In.HEADER).name("X-CSRF-TOKEN"))
+                        .addSecuritySchemes("bearerAuth", new SecurityScheme().type(SecurityScheme.Type.HTTP)
+                                .scheme("bearer").bearerFormat("JWT"))
                         .addSchemas("ApiError", new ObjectSchema()
                                 .addProperty("message", new StringSchema())
                                 .required(List.of("message"))));
@@ -48,29 +45,20 @@ public class ApiDocumentationConfig {
     @Bean
     OpenApiCustomizer apiBehavior() {
         return api -> {
-            api.getPaths().addPathItem("/api/v1/auth/logout", new PathItem().post(new Operation()
-                    .operationId("logout").summary("End the current session")
-                    .responses(new io.swagger.v3.oas.models.responses.ApiResponses()
-                            .addApiResponse("204", new ApiResponse().description("Signed out")))));
             for (Map.Entry<String, PathItem> path : api.getPaths().entrySet()) {
                 boolean anonymous = path.getKey().equals("/api/v1/health")
-                        || path.getKey().equals("/api/v1/auth/csrf")
                         || path.getKey().equals("/api/v1/auth/login")
                         || path.getKey().equals("/api/v1/auth/register");
                 for (Map.Entry<PathItem.HttpMethod, Operation> entry : path.getValue().readOperationsMap().entrySet()) {
                     Operation operation = entry.getValue();
-                    SecurityRequirement credentials = new SecurityRequirement();
-                    if (!anonymous) {
-                        credentials.addList("session");
-                    }
+                    operation.setSecurity(anonymous ? List.of()
+                            : List.of(new SecurityRequirement().addList("bearerAuth")));
                     if (entry.getKey() != PathItem.HttpMethod.GET) {
-                        credentials.addList("csrf");
                         operation.getResponses().putIfAbsent("400", error("Invalid request"));
                         operation.getResponses().putIfAbsent("409", error("The operation conflicts with current state"));
                     }
-                    operation.setSecurity(credentials.isEmpty() ? new ArrayList<>() : List.of(credentials));
                     operation.getResponses().putIfAbsent("401", error("Sign-in is required or credentials are invalid"));
-                    operation.getResponses().putIfAbsent("403", error("Permission or CSRF token is missing"));
+                    operation.getResponses().putIfAbsent("403", error("Permission is missing"));
                     operation.getResponses().putIfAbsent("404", error("The resource is unavailable"));
                 }
             }

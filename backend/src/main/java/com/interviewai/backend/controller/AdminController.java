@@ -4,14 +4,12 @@ import com.interviewai.backend.dto.response.AdminCourse;
 import com.interviewai.backend.dto.response.AdminOverview;
 import com.interviewai.backend.dto.response.AdminPage;
 import com.interviewai.backend.dto.response.AdminUser;
-import com.interviewai.backend.security.AccountPrincipal;
 import com.interviewai.backend.service.AdminService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -54,21 +52,20 @@ public class AdminController {
 
     @PatchMapping("/users/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void editUser(@AuthenticationPrincipal AccountPrincipal actor, @PathVariable int id,
-            @Valid @RequestBody UserEdit request) {
-        admin.editUser(actor, id, request.email(), request.role(), request.active());
+    public void editUser(@PathVariable int id, @Valid @RequestBody UserEdit request) {
+        admin.editUser(id, request.email(), request.role(), request.active());
     }
 
     @PostMapping("/users/{id}/xp-reset")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void resetXp(@AuthenticationPrincipal AccountPrincipal actor, @PathVariable int id) {
-        admin.reset(actor, id, false);
+    public void resetXp(@PathVariable int id) {
+        admin.reset(id, false);
     }
 
     @PostMapping("/users/{id}/progress-reset")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void resetProgress(@AuthenticationPrincipal AccountPrincipal actor, @PathVariable int id) {
-        admin.reset(actor, id, true);
+    public void resetProgress(@PathVariable int id) {
+        admin.reset(id, true);
     }
 
     @GetMapping("/courses")

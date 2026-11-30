@@ -313,10 +313,8 @@ public class AdminController extends ScreenController {
 
     @FXML
     private void logout() {
-        run("Signing out…", () -> {
-            auth.logout();
-            return null;
-        }, result -> navigator.showLogin("You signed out."));
+        run("Signing out…", auth::logout, revoked -> navigator.showLogin(revoked ? "You signed out."
+                : "You signed out on this device. The server could not confirm revocation."));
     }
 
     private boolean confirm(String message) {

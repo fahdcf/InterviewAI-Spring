@@ -7,6 +7,8 @@ import com.interviewai.backend.repository.CourseJobRepository;
 import com.interviewai.backend.repository.PracticeRepository;
 import com.interviewai.backend.service.AccountService;
 import com.interviewai.backend.service.ProfileService;
+import com.interviewai.backend.security.AccountDetailsService;
+import com.interviewai.backend.security.JwtService;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -15,7 +17,13 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -31,12 +39,21 @@ class RestartRecoveryTest {
         String username = "restart-" + UUID.randomUUID();
         JdbcTemplate jdbc;
         int userId;
-        try {
+        String revokedToken;
+        String activeToken;
+        try (HttpClient http = HttpClient.newHttpClient()) {
             try (ConfigurableApplicationContext first = start(origin)) {
                 RegisterRequest registration = new RegisterRequest();
                 registration.setUsername(username);
                 registration.setPassword("synthetic-restart-password");
                 userId = first.getBean(AccountService.class).register(registration).getId();
+                var principal = first.getBean(AccountDetailsService.class).loadUserByUsername(username);
+                JwtService tokens = first.getBean(JwtService.class);
+                revokedToken = tokens.issue(principal).getTokenValue();
+                activeToken = tokens.issue(principal).getTokenValue();
+                assertEquals(204, http.send(request(first, "/auth/logout", revokedToken)
+                        .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.discarding())
+                        .statusCode());
                 Environment configuration = first.getEnvironment();
                 jdbc = new JdbcTemplate(new DriverManagerDataSource(
                         configuration.getProperty("spring.datasource.url"),
@@ -58,6 +75,10 @@ class RestartRecoveryTest {
             long runningAttempt = addAttempt(jdbc, userId, question, "RUNNING");
             long queuedAttempt = addAttempt(jdbc, userId, question, "QUEUED");
             try (ConfigurableApplicationContext restarted = start(origin)) {
+                assertEquals(401, http.send(request(restarted, "/me", revokedToken).GET().build(),
+                        HttpResponse.BodyHandlers.discarding()).statusCode());
+                assertEquals(200, http.send(request(restarted, "/me", activeToken).GET().build(),
+                        HttpResponse.BodyHandlers.discarding()).statusCode());
                 CourseJobRepository jobs = restarted.getBean(CourseJobRepository.class);
                 PracticeRepository attempts = restarted.getBean(PracticeRepository.class);
                 assertEquals("INTERRUPTED", jobs.findByUserIdAndId(userId, runningJob).orElseThrow().getStatus());
@@ -76,11 +97,24 @@ class RestartRecoveryTest {
                 assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM generated_courses WHERE user_id = ?",
                         Integer.class, userId));
                 assertEquals("mostly correct", attempts.findByUserIdAndId(userId, runningAttempt).orElseThrow().answer());
-                restarted.getBean(ProfileService.class).deleteAccount(userId, "synthetic-restart-password");
+                var account = restarted.getBean(AccountDetailsService.class).loadUserByUsername(username);
+                SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                        account, null, account.getAuthorities()));
+                try {
+                    restarted.getBean(ProfileService.class).deleteAccount(userId, "synthetic-restart-password");
+                } finally {
+                    SecurityContextHolder.clearContext();
+                }
             }
         } finally {
             fixture.stop(0);
         }
+    }
+
+    private HttpRequest.Builder request(ConfigurableApplicationContext app, String path, String token) {
+        String port = app.getEnvironment().getRequiredProperty("local.server.port");
+        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/v1" + path))
+                .header("Authorization", "Bearer " + token);
     }
 
     private ConfigurableApplicationContext start(String providerOrigin) {

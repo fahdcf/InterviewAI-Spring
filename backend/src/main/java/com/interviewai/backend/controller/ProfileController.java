@@ -3,15 +3,12 @@ package com.interviewai.backend.controller;
 import com.interviewai.backend.dto.response.AccountResponse;
 import com.interviewai.backend.security.AccountPrincipal;
 import com.interviewai.backend.service.ProfileService;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -39,25 +36,15 @@ public class ProfileController {
     @PutMapping("/password")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void changePassword(@AuthenticationPrincipal AccountPrincipal account,
-            @Valid @RequestBody PasswordRequest request, HttpServletRequest http) {
+            @Valid @RequestBody PasswordRequest request) {
         profile.changePassword(account.getUserId(), request.currentPassword(), request.newPassword());
-        endSession(http);
     }
 
     @PostMapping("/account-deletion")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@AuthenticationPrincipal AccountPrincipal account,
-            @Valid @RequestBody DeleteRequest request, HttpServletRequest http) {
+            @Valid @RequestBody DeleteRequest request) {
         profile.deleteAccount(account.getUserId(), request.password());
-        endSession(http);
-    }
-
-    private void endSession(HttpServletRequest request) {
-        SecurityContextHolder.clearContext();
-        HttpSession session = request.getSession(false);
-        if (session != null) {
-            session.invalidate();
-        }
     }
 
     public record RenameRequest(@NotBlank @Size(max = 100) @Pattern(regexp = "[^@]+") String username) {

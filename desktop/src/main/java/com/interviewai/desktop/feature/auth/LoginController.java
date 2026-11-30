@@ -72,6 +72,7 @@ public class LoginController extends ScreenController {
             }
         });
         task.setOnFailed(event -> {
+            authApi.clearAuthentication();
             form.setDisable(false);
             if (task.getException() instanceof ApiException error) {
                 statusLabel.setText(error.getMessage());

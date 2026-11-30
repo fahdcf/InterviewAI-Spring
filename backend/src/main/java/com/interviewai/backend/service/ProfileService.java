@@ -8,11 +8,13 @@ import com.interviewai.backend.repository.FeedbackRepository;
 import com.interviewai.backend.repository.ProgressRepository;
 import com.interviewai.backend.security.AccountPasswordEncoder;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
+@PreAuthorize("isAuthenticated() and principal.userId == #userId")
 public class ProfileService {
 
     private final AccountRepository repository;

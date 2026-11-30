@@ -12,6 +12,7 @@ import com.interviewai.backend.repository.QuestionRepository;
 import com.interviewai.backend.repository.QuestRepository;
 import com.interviewai.backend.repository.QuestRepository.QuestClaim;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -24,6 +25,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 
 @Service
+@PreAuthorize("isAuthenticated() and principal.userId == #userId")
 public class QuestService {
 
     private final QuestRepository quests;

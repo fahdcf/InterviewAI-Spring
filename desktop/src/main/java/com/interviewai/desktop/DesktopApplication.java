@@ -15,8 +15,6 @@ import javafx.application.Application;
 import javafx.scene.control.Alert;
 import javafx.stage.Stage;
 
-import java.net.CookieManager;
-import java.net.CookiePolicy;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -33,7 +31,6 @@ public class DesktopApplication extends Application {
             new ArrayBlockingQueue<>(16));
     private DesktopNavigator navigator;
     private final HttpClient httpClient = HttpClient.newBuilder()
-            .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ORIGINAL_SERVER))
             .connectTimeout(Duration.ofSeconds(3))
             .build();
 

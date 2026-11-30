@@ -1,0 +1,86 @@
+package com.interviewai.backend.security;
+
+import com.interviewai.backend.model.Account;
+import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import com.nimbusds.jwt.SignedJWT;
+import org.junit.jupiter.api.Test;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+
+import javax.crypto.spec.SecretKeySpec;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+class JwtServiceTest {
+
+    private static final String ISSUER = "test-issuer";
+    private static final byte[] KEY = "synthetic-key-for-jwt-unit-tests-only".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    private final JwtService service = new JwtService(Base64.getEncoder().encodeToString(KEY), ISSUER, 30);
+
+    @Test
+    void issuesHs256AccessTokenForStableIdentityAndCredentialVersion() throws Exception {
+        var account = new AccountPrincipal(new Account(42, "test-user", "synthetic@example.test", "hash", true, 9), List.of());
+        var jwt = service.issue(account);
+        assertEquals("HS256", SignedJWT.parse(jwt.getTokenValue()).getHeader().getAlgorithm().getName());
+        assertEquals("42", jwt.getSubject());
+        assertEquals(Duration.ofMinutes(30), Duration.between(jwt.getIssuedAt(), jwt.getExpiresAt()));
+        for (String claim : List.of("password", "passwordHash", "username", "email", "roles", "permissions")) {
+            assertFalse(jwt.getClaims().containsKey(claim));
+        }
+        var verified = service.validate(jwt.getTokenValue());
+        assertEquals(42, verified.userId());
+        assertEquals(9, verified.credentialVersion());
+        assertEquals(jwt.getId(), verified.tokenId());
+        assertEquals(jwt.getExpiresAt(), verified.expiresAt());
+    }
+
+    @Test
+    void rejectsExpiredTokensWrongIssuerWrongSignatureAndInvalidClaims() {
+        Instant now = Instant.now();
+        assertThrows(JwtException.class, () -> service.validate(sign(claims()
+                .issuedAt(now.minusSeconds(90)).expiresAt(now.minusSeconds(1)), KEY)));
+        assertThrows(JwtException.class, () -> service.validate(sign(claims().issuer("another-issuer"), KEY)));
+        byte[] anotherKey = KEY.clone();
+        anotherKey[0] ^= 1;
+        assertThrows(JwtException.class, () -> service.validate(sign(claims(), anotherKey)));
+        assertThrows(JwtException.class, () -> service.validate(sign(claims().subject("username"), KEY)));
+        assertThrows(JwtException.class, () -> service.validate(sign(claims().id("invalid"), KEY)));
+        assertThrows(JwtException.class, () -> service.validate(sign(claims().claim("credential_version", -1), KEY)));
+        assertThrows(JwtException.class, () -> service.validate(sign(claims().claim("credential_version", "9"), KEY)));
+        assertThrows(JwtException.class, () -> service.validate(sign(claims().claims(c -> c.remove("exp")), KEY)));
+        assertThrows(JwtException.class, () -> service.validate(sign(claims().claims(c -> c.remove("iat")), KEY)));
+        assertThrows(JwtException.class, () -> service.validate(sign(claims().claims(c -> c.remove("credential_version")), KEY)));
+    }
+
+    @Test
+    void rejectsUnsafeStartupConfiguration() {
+        assertThrows(IllegalStateException.class, () -> new JwtService("", ISSUER, 30));
+        assertThrows(IllegalStateException.class, () -> new JwtService("not base64!", ISSUER, 30));
+        String key = Base64.getEncoder().encodeToString(KEY);
+        assertThrows(IllegalStateException.class, () -> new JwtService(key, "", 30));
+        assertThrows(IllegalStateException.class, () -> new JwtService(key, ISSUER, 0));
+    }
+
+    private JwtClaimsSet.Builder claims() {
+        Instant now = Instant.now();
+        return JwtClaimsSet.builder().issuer(ISSUER).subject("42").id(UUID.randomUUID().toString())
+                .issuedAt(now.minusSeconds(5)).expiresAt(now.plusSeconds(60)).claim("credential_version", 9);
+    }
+
+    private String sign(JwtClaimsSet.Builder claims, byte[] key) {
+        var encoder = new NimbusJwtEncoder(new ImmutableSecret<>(new SecretKeySpec(key, "HmacSHA256")));
+        return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims.build()))
+                .getTokenValue();
+    }
+}

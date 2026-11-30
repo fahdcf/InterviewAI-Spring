@@ -25,7 +25,9 @@ services:
       DB_URL: jdbc:mysql://database:3306/interviewai?sslMode=DISABLED&allowPublicKeyRetrieval=true
       DB_USER: interviewai
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in deploy/.env}
-      SESSION_COOKIE_SECURE: "true"
+      JWT_SECRET: ${JWT_SECRET:?Set a Base64 JWT_SECRET in deploy/.env}
+      JWT_ISSUER: ${JWT_ISSUER:-interviewai-spring}
+      JWT_EXPIRATION_MINUTES: ${JWT_EXPIRATION_MINUTES:-30}
       APP_TIME_ZONE: ${APP_TIME_ZONE:-Africa/Casablanca}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}

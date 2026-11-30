@@ -16,6 +16,7 @@ import com.interviewai.backend.repository.PracticeRepository;
 import com.interviewai.backend.repository.ProgressRepository;
 import com.interviewai.backend.repository.QuestionRepository;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -55,6 +56,7 @@ public class PracticeService {
     }
 
     @Transactional(readOnly = true)
+    @PreAuthorize("isAuthenticated() and principal.userId == #userId")
     public List<PracticeQuestionResponse> questions(int userId, int chapterId, boolean review) {
         if (!chapters.ownsChapter(userId, chapterId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter unavailable.");
@@ -63,6 +65,7 @@ public class PracticeService {
     }
 
     @Transactional(readOnly = true)
+    @PreAuthorize("isAuthenticated() and principal.userId == #userId")
     public List<PracticeQuestionResponse> courseReview(int userId, int courseId) {
         if (courses.findAvailableCourse(userId, courseId).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Course unavailable.");
@@ -71,6 +74,7 @@ public class PracticeService {
     }
 
     @Transactional
+    @PreAuthorize("isAuthenticated() and principal.userId == #userId")
     public AttemptResponse submit(int userId, int questionId, AttemptRequest request) {
         accounts.lockActiveAccount(userId);
         PracticeQuestion question = findQuestion(userId, questionId);
@@ -119,12 +123,13 @@ public class PracticeService {
     }
 
     @Transactional
-    public void completeGrading(PracticeAttempt attempt, AnswerGrade grade) {
+    void completeGrading(PracticeAttempt attempt, AnswerGrade grade) {
         accounts.lockActiveAccount(attempt.userId());
         PracticeQuestion current = findQuestion(attempt.userId(), attempt.questionId());
         saveGrade(attempt, current, grade);
     }
 
+    @PreAuthorize("isAuthenticated() and principal.userId == #userId")
     public AttemptResponse attempt(int userId, long id) {
         PracticeAttempt attempt = practice.findByUserIdAndId(userId, id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Answer unavailable."));
@@ -132,11 +137,12 @@ public class PracticeService {
         return AttemptResponse.from(attempt);
     }
 
-    public PracticeQuestion findQuestion(int userId, int questionId) {
+    PracticeQuestion findQuestion(int userId, int questionId) {
         return questions.findQuestion(userId, questionId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Question unavailable."));
     }
 
+    @PreAuthorize("isAuthenticated() and principal.userId == #userId")
     public String explain(int userId, int questionId, long attemptId) {
         PracticeQuestion question = findQuestion(userId, questionId);
         PracticeAttempt attempt = practice.findByUserIdAndId(userId, attemptId)

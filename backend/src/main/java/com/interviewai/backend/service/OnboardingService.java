@@ -4,12 +4,14 @@ import com.interviewai.backend.dto.request.OnboardingRequest;
 import com.interviewai.backend.dto.response.OnboardingResponse;
 import com.interviewai.backend.repository.OnboardingCvRepository;
 import com.interviewai.backend.repository.OnboardingRepository;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
 
 @Service
+@PreAuthorize("isAuthenticated() and principal.userId == #userId")
 public class OnboardingService {
 
     private final OnboardingRepository repository;

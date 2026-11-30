@@ -2,7 +2,7 @@
 
 The Spring Boot backend uses Spring Data JPA and Hibernate. Controllers and the JavaFX client still work with the existing REST DTOs. Services own the business rules and transaction boundaries. Repositories extend `JpaRepository` and use its built-in operations and derived queries for ordinary reads and writes.
 
-Flyway owns the MySQL schema and its V1–V8 migrations. Hibernate starts with `spring.jpa.hibernate.ddl-auto=validate` and checks the resulting schema. Hibernate sessions close at the service or repository boundary. Queries return DTOs, projections, or entities whose fields the service maps before returning a response.
+Flyway owns the MySQL schema and its V1–V9 migrations. Hibernate starts with `spring.jpa.hibernate.ddl-auto=validate` and checks the resulting schema. Hibernate sessions close at the service or repository boundary. Queries return DTOs, projections, or entities whose fields the service maps before returning a response.
 
 ## Entities and repositories
 
@@ -24,6 +24,7 @@ Flyway owns the MySQL schema and its V1–V8 migrations. Hibernate starts with `
 | `course_generation_jobs` | `GenerationJob` | `CourseJobRepository` |
 | `practice_attempts` | `AnswerAttempt` | `PracticeRepository` |
 | `quest_claims` | `QuestClaimRecord` | `QuestRepository` |
+| `revoked_tokens` | `RevokedToken` | `RevokedTokenRepository` |
 
 Mappings live in `model.entity`. `user_roles` and `role_permissions` are mapped as lazy join tables. Course content has lazy references from choice to question, question to chapter, and chapter to course. Other foreign keys are represented by ID fields and enforced by Flyway's constraints. In particular, `generated_courses.user_id` can reference a missing owner in an older dataset because the schema has no foreign key for that column. Admin course queries use a left join to include those records. Database defaults supply creation timestamps and the existing foreign keys handle cascades and `SET NULL` operations.
 
@@ -49,6 +50,7 @@ Derived methods handle simple lookups, existence checks, queues, counts and sort
 | --- | --- | --- |
 | `AccountRepository` | `lockById`, `findRoles`, `findPermissions`, `findAdminUsers`, `findAdminUser`, `findRolesForUsers`, `countNewAccounts` | Lock a user row, traverse role memberships, paginate filtered account summaries, load roles in one batch and group signups by date. |
 | `AccountRepository` | `upgradePasswordHash`, `updateUsername`, `changePassword`, `saveLocation`, `recordDailyReset`, `recordMonthlyClaim`, `dailyReset`, `monthlyClaimDate` | Compare the old hash atomically, increment session versions in the database, and read or write specific account fields. |
+| `AccountRepository`, `RevokedTokenRepository` | `findActiveTokenAccount`, `deleteExpired` | Check account status, credential version and revocation together. Remove expired revocation rows in bulk. |
 | `RoleRepository` | `findNames` | Return just the sorted role names. |
 | `CourseRepository` | `findAvailableCourses`, `findAvailableCourse`, `findAdminCourses`, `findAdminCourse` | Preserve nullable statuses, check ownership, and paginate summaries with owner and content counts. |
 | `CourseRepository` | `completeIfReady`, `reopenCompleted`, `setCourseStatus`, `deleteByOwner`, `deleteCourse` | Change or delete course rows in place and keep the chapter-completion check inside the same update. |

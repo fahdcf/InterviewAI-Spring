@@ -11,28 +11,39 @@ public class AuthApi {
         this.apiClient = apiClient;
     }
 
-    public AccountSummary login(String identifier, String password)
-            throws IOException, InterruptedException {
-        AccountSummary account = post("/api/v1/auth/login", Map.of("identifier", identifier, "password", password),
-                AccountSummary.class);
-        if (account == null || account.getId() < 1 || account.getUsername() == null) {
-            throw new IOException("The backend did not return an account.");
+    public AccountSummary login(String identifier, String password) throws IOException, InterruptedException {
+        ApiClient.Credential attempt = apiClient.beginLogin();
+        LoginResponse response = apiClient.writePublicJson("/api/v1/auth/login",
+                Map.of("identifier", identifier, "password", password), LoginResponse.class);
+        AccountSummary account = response == null ? null : response.account();
+        if (account == null || account.getId() < 1 || account.getUsername() == null || !"Bearer".equals(response.tokenType())
+                || response.accessToken() == null || response.accessToken().isBlank()) {
+            throw new IOException("The backend did not return sign-in credentials.");
+        }
+        if (Thread.currentThread().isInterrupted() || !apiClient.storeToken(attempt, response.accessToken())) {
+            throw new InterruptedException("Sign-in was cancelled.");
         }
         return account;
     }
 
-    public void register(String username, String email, String password)
-            throws IOException, InterruptedException {
-        post("/api/v1/auth/register",
+    public void register(String username, String email, String password) throws IOException, InterruptedException {
+        apiClient.writePublicJson("/api/v1/auth/register",
                 Map.of("username", username, "email", email, "password", password), AccountSummary.class);
     }
 
-    public void logout() throws IOException, InterruptedException {
-        post("/api/v1/auth/logout", Map.of(), Void.class);
+    public boolean logout() throws InterruptedException {
+        try {
+            apiClient.revokeAccessToken();
+            return true;
+        } catch (IOException unsuccessful) {
+            return false;
+        }
     }
 
-    private <T> T post(String path, Map<String, String> body, Class<T> responseType)
-            throws IOException, InterruptedException {
-        return apiClient.writeJson("POST", path, body, responseType);
+    public void clearAuthentication() {
+        apiClient.clearAuthentication();
+    }
+
+    private record LoginResponse(String accessToken, String tokenType, String expiresAt, AccountSummary account) {
     }
 }

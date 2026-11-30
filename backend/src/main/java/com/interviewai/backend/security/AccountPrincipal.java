@@ -9,20 +9,20 @@ import java.util.List;
 public class AccountPrincipal extends User {
 
     private final int userId;
-    private final int sessionVersion;
+    private final int credentialVersion;
 
     public AccountPrincipal(Account account, List<GrantedAuthority> authorities) {
         super(account.getUsername(), account.getPasswordHash() == null ? "" : account.getPasswordHash(),
                 account.isActive(), true, true, true, authorities);
         this.userId = account.getId();
-        this.sessionVersion = account.getSessionVersion();
+        this.credentialVersion = account.getCredentialVersion();
     }
 
     public int getUserId() {
         return userId;
     }
 
-    public int getSessionVersion() {
-        return sessionVersion;
+    public int getCredentialVersion() {
+        return credentialVersion;
     }
 }

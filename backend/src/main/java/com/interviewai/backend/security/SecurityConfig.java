@@ -1,27 +1,29 @@
 package com.interviewai.backend.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.interviewai.backend.repository.AccountRepository;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
-import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
-import org.springframework.security.web.csrf.CsrfTokenRepository;
-import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 
 import java.io.IOException;
 import java.util.Map;
 
 @Configuration
+@EnableMethodSecurity
 public class SecurityConfig {
 
     @Bean
@@ -33,43 +35,26 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecurityContextRepository securityContextRepository() {
-        return new HttpSessionSecurityContextRepository();
-    }
-
-    @Bean
-    CsrfTokenRepository csrfTokenRepository() {
-        return new HttpSessionCsrfTokenRepository();
-    }
-
-    @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityContextRepository sessions,
-            CsrfTokenRepository csrfTokens, ObjectMapper json, AccountRepository accounts) throws Exception {
-        http.securityContext(context -> context.securityContextRepository(sessions))
-                .addFilterAfter(new AccountSessionFilter(accounts, json), SecurityContextHolderFilter.class)
-                .csrf(csrf -> csrf.csrfTokenRepository(csrfTokens))
-                .requestCache(cache -> cache.disable())
+    SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper json,
+            JwtService tokens, AccountDetailsService accounts) throws Exception {
+        AuthenticationEntryPoint unauthorized = (request, response, error) -> {
+            response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+            writeError(response, json, 401, "Sign in to continue.");
+        };
+        http.sessionManagement(sessions -> sessions.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .csrf(AbstractHttpConfigurer::disable)
+                .requestCache(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .addFilterAfter(new JwtAuthenticationFilter(tokens, accounts, unauthorized),
+                        SecurityContextHolderFilter.class)
                 .authorizeHttpRequests(requests -> requests
-                        .requestMatchers(HttpMethod.GET, "/api/v1/health", "/api/v1/auth/csrf",
-                                "/v3/api-docs", "/v3/api-docs.yaml").permitAll()
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/health", "/v3/api-docs", "/v3/api-docs.yaml").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/register").permitAll()
-                        .requestMatchers("/api/v1/admin/users", "/api/v1/admin/users/**")
-                        .hasAnyAuthority("ROLE_SUPER_ADMIN", "manage_users")
-                        .requestMatchers("/api/v1/admin/courses", "/api/v1/admin/courses/**")
-                        .hasAnyAuthority("ROLE_SUPER_ADMIN", "manage_courses")
-                        .requestMatchers("/api/v1/admin/overview", "/api/v1/admin/analytics")
-                        .hasAnyAuthority("ROLE_SUPER_ADMIN", "view_analytics")
-                        .requestMatchers("/api/v1/admin/**").hasRole("SUPER_ADMIN")
                         .anyRequest().authenticated())
-                .exceptionHandling(errors -> errors
-                        .authenticationEntryPoint((request, response, error) ->
-                                writeError(response, json, 401, "Sign in to continue."))
+                .exceptionHandling(errors -> errors.authenticationEntryPoint(unauthorized)
                         .accessDeniedHandler((request, response, error) ->
-                                writeError(response, json, 403, "This request is not allowed.")))
-                .logout(logout -> logout.logoutUrl("/api/v1/auth/logout")
-                        .deleteCookies("JSESSIONID")
-                        .logoutSuccessHandler((request, response, authentication) ->
-                                response.setStatus(HttpServletResponse.SC_NO_CONTENT)));
+                                writeError(response, json, 403, "This request is not allowed.")));
         return http.build();
     }
 

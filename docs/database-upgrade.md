@@ -36,3 +36,5 @@ V8 increases question-update and daily-reset timestamps to microsecond precision
 The Docker deployment rehearsal also upgraded a V7 database to V8, reopened the candidate from JavaFX, exported the upgraded database, and restored it into a separate MySQL service. The restored copy matched two accounts, two courses, 960 questions, 1,290 XP and eight Flyway rows. The source database for a real installation must still be supplied for its actual cutover.
 
 The Spring Data JPA backend uses the same Flyway V1–V8 schema. It applies any pending Flyway migrations and then validates the entity mappings against the resulting schema. A database already at V8 can be opened directly. [Persistence architecture](persistence.md)
+
+V9 adds the token revocation table and expiry index. It reuses the account credential version stored in `users.session_version`. Flyway applies V9 to existing V8 databases before Hibernate validates the schema. [JWT authentication](authentication.md)

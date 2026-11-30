@@ -66,14 +66,6 @@ class HealthApiTest {
 
     @Test
     void boundsSlowRequestsAndReportsDisconnectedServers() throws Exception {
-        server.createContext("/api/v1/auth/csrf", exchange -> {
-            try (exchange) {
-                byte[] response = "{\"headerName\":\"X-CSRF-TOKEN\",\"token\":\"fixture-token\"}"
-                        .getBytes(StandardCharsets.UTF_8);
-                exchange.sendResponseHeaders(200, response.length);
-                exchange.getResponseBody().write(response);
-            }
-        });
         server.createContext("/slow", exchange -> {
             try (exchange) {
                 try {

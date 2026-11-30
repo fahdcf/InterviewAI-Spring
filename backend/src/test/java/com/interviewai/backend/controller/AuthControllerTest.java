@@ -9,6 +9,11 @@ import com.interviewai.backend.model.PracticeAttempt;
 import com.interviewai.backend.model.entity.AnswerAttempt;
 import com.interviewai.backend.repository.PracticeRepository;
 import com.interviewai.backend.service.PracticeService;
+import com.interviewai.backend.service.PracticeWorkerAccess;
+import com.interviewai.backend.security.AccountDetailsService;
+import com.interviewai.backend.security.AccountPrincipal;
+import com.interviewai.backend.service.AdminService;
+import com.interviewai.backend.service.DashboardService;
 import com.interviewai.backend.model.GeneratedChapter;
 import com.interviewai.backend.model.GeneratedCourse;
 import com.interviewai.backend.model.GeneratedQuestion;
@@ -21,16 +26,23 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
-import java.net.CookieManager;
-import java.net.HttpCookie;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -53,6 +65,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @DirtiesContext
 class AuthControllerTest {
 
@@ -81,43 +94,52 @@ class AuthControllerTest {
     @Autowired private SaveGeneratedCourses courseSaver;
     @Autowired private PracticeService practiceService;
     @Autowired private PracticeRepository practiceRepository;
+    @Autowired private AccountDetailsService identities;
+    @Autowired private AdminService admin;
+    @Autowired private DashboardService dashboard;
+    @Autowired private MockMvc mvc;
 
-    private CookieManager cookies;
+    private String accessToken;
     private HttpClient client;
     private String username;
 
     @BeforeEach
     void createClient() {
-        cookies = new CookieManager();
-        client = HttpClient.newBuilder().cookieHandler(cookies).build();
+        client = HttpClient.newHttpClient();
         username = "candidate-" + UUID.randomUUID();
     }
 
     @AfterEach
     void closeClient() {
+        SecurityContextHolder.clearContext();
         client.close();
     }
 
     @Test
-    void candidateCanRegisterSignInByEmailAndSignOut() throws Exception {
+    void candidateCanRegisterSignInByEmailAndRevokeOnlyTheCurrentToken() throws Exception {
         assertEquals(401, get("/me").statusCode());
         String email = username + "@example.com";
-        JsonNode originalCsrf = csrf();
-        String initialSession = sessionId();
-
-        HttpResponse<String> registration = post("/auth/register", registration(email), originalCsrf);
+        HttpResponse<String> registration = post("/auth/register", registration(email));
         assertEquals(201, registration.statusCode(), registration.body());
+        assertTrue(registration.headers().allValues("Set-Cookie").isEmpty());
         assertEquals("CANDIDATE", json.readTree(registration.body()).path("roles").get(0).asText());
         assertTrue(hashFor(username).startsWith("$2a$"));
 
         HttpResponse<String> login = login(email, PASSWORD);
         assertEquals(200, login.statusCode(), login.body());
-        assertEquals(username, json.readTree(login.body()).path("username").asText());
-        assertFalse(json.readTree(login.body()).path("administrator").asBoolean());
-        assertFalse(json.readTree(login.body()).has("passwordHash"));
-        assertNotEquals(initialSession, sessionId());
-        assertEquals(403, post("/auth/logout", Map.of(), originalCsrf).statusCode());
-        assertEquals(200, get("/me").statusCode());
+        JsonNode credentials = json.readTree(login.body());
+        assertEquals("Bearer", credentials.path("tokenType").asText());
+        assertTrue(java.time.Instant.parse(credentials.path("expiresAt").asText()).isAfter(java.time.Instant.now()));
+        assertFalse(accessToken.isBlank());
+        assertEquals(username, credentials.path("account").path("username").asText());
+        assertFalse(credentials.path("account").path("administrator").asBoolean());
+        assertFalse(credentials.path("account").has("passwordHash"));
+        assertTrue(login.headers().allValues("Set-Cookie").isEmpty());
+        assertEquals("no-store", login.headers().firstValue("Cache-Control").orElseThrow());
+
+        HttpResponse<String> current = get("/me");
+        assertEquals(200, current.statusCode());
+        assertTrue(current.headers().allValues("Set-Cookie").isEmpty());
         JsonNode emptyDashboard = json.readTree(get("/dashboard").body());
         assertTrue(emptyDashboard.path("courses").isEmpty());
         assertTrue(emptyDashboard.path("activeChapterId").isNull());
@@ -125,71 +147,73 @@ class AuthControllerTest {
         assertEquals(403, get("/admin/courses").statusCode());
         assertEquals(403, get("/admin/overview").statusCode());
         assertEquals(403, get("/admin/users/roles").statusCode());
-        assertEquals(204, post("/auth/logout", Map.of(), csrf()).statusCode());
-        assertEquals(401, get("/me").statusCode());
 
+        String firstToken = accessToken;
         assertEquals(200, login(username, PASSWORD).statusCode());
+        String otherToken = accessToken;
+        assertNotEquals(firstToken, otherToken);
+        accessToken = firstToken;
+        assertEquals(204, post("/auth/logout", Map.of()).statusCode());
+        assertEquals(401, get("/me").statusCode());
+        assertEquals(401, post("/auth/logout", Map.of()).statusCode());
+        accessToken = otherToken;
+        assertEquals(200, get("/me").statusCode());
     }
 
     @Test
-    void simultaneousUsersKeepIndependentSessionsAndOwnedResources() throws Exception {
+    void simultaneousUsersKeepIndependentTokensAndOwnedResources() throws Exception {
         int firstUser = registerAndSignIn();
         int firstCourse = insertCourse(firstUser, "First private course");
         int firstChapter = insertChapter(firstCourse, "First chapter");
         int firstQuestion = addQuestion(firstChapter, "First private question?", "MULTIPLE_CHOICE");
-        try (HttpClient secondClient = HttpClient.newBuilder().cookieHandler(new CookieManager()).build()) {
-            JsonNode anonymousToken = json.readTree(secondClient.send(
-                    HttpRequest.newBuilder(uri("/auth/csrf")).GET().build(),
-                    HttpResponse.BodyHandlers.ofString()).body());
+        try (HttpClient secondClient = HttpClient.newHttpClient()) {
             String secondName = "second-" + UUID.randomUUID();
             assertEquals(201, secondClient.send(writeRequest("POST", "/auth/register",
-                    Map.of("username", secondName, "password", PASSWORD), anonymousToken),
+                    Map.of("username", secondName, "password", PASSWORD), null),
                     HttpResponse.BodyHandlers.ofString()).statusCode());
             HttpResponse<String> signedIn = secondClient.send(writeRequest("POST", "/auth/login",
-                    Map.of("identifier", secondName, "password", PASSWORD), anonymousToken),
+                    Map.of("identifier", secondName, "password", PASSWORD), null),
                     HttpResponse.BodyHandlers.ofString());
             assertEquals(200, signedIn.statusCode(), signedIn.body());
-            int secondUser = json.readTree(signedIn.body()).path("id").asInt();
+            JsonNode secondLogin = json.readTree(signedIn.body());
+            int secondUser = secondLogin.path("account").path("id").asInt();
+            String secondToken = secondLogin.path("accessToken").asText();
             int secondCourse = insertCourse(secondUser, "Second private course");
             int secondChapter = insertChapter(secondCourse, "Second chapter");
             int secondQuestion = addQuestion(secondChapter, "Second private question?", "MULTIPLE_CHOICE");
-            assertEquals(404, secondClient.send(HttpRequest.newBuilder(
-                    uri("/chapters/" + firstChapter + "/questions")).GET().build(),
+            assertEquals(404, secondClient.send(request("/chapters/" + firstChapter + "/questions", secondToken).GET().build(),
                     HttpResponse.BodyHandlers.ofString()).statusCode());
             assertEquals(404, get("/chapters/" + secondChapter + "/questions").statusCode());
-            JsonNode secondToken = json.readTree(secondClient.send(HttpRequest.newBuilder(uri("/auth/csrf")).GET().build(),
-                    HttpResponse.BodyHandlers.ofString()).body());
             CompletableFuture<HttpResponse<String>> firstAnswer = client.sendAsync(writeRequest("POST",
                     "/questions/" + firstQuestion + "/attempts", Map.of("mode", "LESSON", "answer", "Expected",
-                            "requestId", UUID.randomUUID().toString()), csrf()), HttpResponse.BodyHandlers.ofString());
+                            "requestId", UUID.randomUUID().toString()), accessToken), HttpResponse.BodyHandlers.ofString());
             HttpResponse<String> secondAnswer = secondClient.send(writeRequest("POST",
                     "/questions/" + secondQuestion + "/attempts", Map.of("mode", "LESSON", "answer", "Expected",
                             "requestId", UUID.randomUUID().toString()), secondToken), HttpResponse.BodyHandlers.ofString());
             assertEquals(200, firstAnswer.get(5, TimeUnit.SECONDS).statusCode());
             assertEquals(200, secondAnswer.statusCode(), secondAnswer.body());
             assertEquals(10, json.readTree(get("/progress").body()).path("totalXp").asInt());
-            assertEquals(10, json.readTree(secondClient.send(HttpRequest.newBuilder(uri("/progress")).GET().build(),
+            assertEquals(10, json.readTree(secondClient.send(request("/progress", secondToken).GET().build(),
                     HttpResponse.BodyHandlers.ofString()).body()).path("totalXp").asInt());
             assertEquals(firstUser, json.readTree(get("/me").body()).path("id").asInt());
         }
     }
 
     @Test
-    void registrationRequiresCsrfAndRejectsDuplicates() throws Exception {
+    void publicRegistrationNeedsNoTokenAndRejectsDuplicates() throws Exception {
         String email = username + "@example.com";
-        assertEquals(403, post("/auth/register", registration(email), null).statusCode());
-        HttpResponse<String> created = post("/auth/register", registration(email), csrf());
+        HttpResponse<String> created = post("/auth/register", registration(email));
         assertEquals(201, created.statusCode(), created.body());
-        assertEquals(409, post("/auth/register", registration(""), csrf()).statusCode());
+        assertEquals(409, post("/auth/register", registration("")).statusCode());
         Map<String, String> duplicateEmail = Map.of(
                 "username", username + "-other", "email", email, "password", PASSWORD);
-        assertEquals(409, post("/auth/register", duplicateEmail, csrf()).statusCode());
-        assertEquals(400, post("/auth/register", Map.of("username", "", "password", PASSWORD), csrf()).statusCode());
+        assertEquals(409, post("/auth/register", duplicateEmail).statusCode());
+        assertEquals(400, post("/auth/register", Map.of("username", "", "password", PASSWORD)).statusCode());
     }
 
     @Test
     void badPasswordAndSuspendedAccountsAreRejected() throws Exception {
-        HttpResponse<String> created = post("/auth/register", registration(""), csrf());
+        HttpResponse<String> created = post("/auth/register", registration(""));
         assertEquals(201, created.statusCode(), created.body());
         assertEquals(401, login(username, "wrong password").statusCode());
         assertEquals(200, login(username, PASSWORD).statusCode());
@@ -214,7 +238,7 @@ class AuthControllerTest {
 
     @Test
     void migratedAdminRoleIsReturnedAfterLogin() throws Exception {
-        HttpResponse<String> created = post("/auth/register", registration(""), csrf());
+        HttpResponse<String> created = post("/auth/register", registration(""));
         assertEquals(201, created.statusCode(), created.body());
         int userId = json.readTree(created.body()).path("id").asInt();
 
@@ -224,13 +248,13 @@ class AuthControllerTest {
                 """, userId);
         HttpResponse<String> login = login(username, PASSWORD);
         assertEquals(200, login.statusCode(), login.body());
-        assertEquals("SUPER_ADMIN", json.readTree(login.body()).path("roles").get(1).asText());
-        assertTrue(json.readTree(login.body()).path("administrator").asBoolean());
+        assertEquals("SUPER_ADMIN", json.readTree(login.body()).path("account").path("roles").get(1).asText());
+        assertTrue(json.readTree(login.body()).path("account").path("administrator").asBoolean());
     }
 
     @Test
     void accountWithManageUsersPermissionGetsTheLegacyAdminRoutingFlag() throws Exception {
-        HttpResponse<String> created = post("/auth/register", registration(""), csrf());
+        HttpResponse<String> created = post("/auth/register", registration(""));
         assertEquals(201, created.statusCode(), created.body());
         int userId = json.readTree(created.body()).path("id").asInt();
         String role = "manager-" + UUID.randomUUID();
@@ -245,18 +269,23 @@ class AuthControllerTest {
 
         HttpResponse<String> login = login(username, PASSWORD);
         assertEquals(200, login.statusCode(), login.body());
-        assertTrue(json.readTree(login.body()).path("administrator").asBoolean());
+        assertTrue(json.readTree(login.body()).path("account").path("administrator").asBoolean());
         assertEquals(403, get("/admin/courses").statusCode());
     }
 
     private HttpResponse<String> login(String identifier, String password) throws Exception {
-        return post("/auth/login", Map.of("identifier", identifier, "password", password), csrf());
+        HttpResponse<String> response = client.send(writeRequest("POST", "/auth/login",
+                Map.of("identifier", identifier, "password", password), null), HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() == 200) {
+            accessToken = json.readTree(response.body()).path("accessToken").asText();
+        }
+        return response;
     }
 
     @Test
     void onboardingSavesPreferencesAndOnlyKeepsTheSignedInUsersCvText() throws Exception {
         assertEquals(401, get("/me/onboarding").statusCode());
-        assertEquals(201, post("/auth/register", registration(""), csrf()).statusCode());
+        assertEquals(201, post("/auth/register", registration("")).statusCode());
         assertEquals(200, login(username, PASSWORD).statusCode());
         assertEquals(204, get("/me/onboarding").statusCode());
 
@@ -297,10 +326,8 @@ class AuthControllerTest {
             parts.add(cv);
         }
         parts.add(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
-        JsonNode token = csrf();
-        HttpRequest request = HttpRequest.newBuilder(uri("/me/onboarding"))
+        HttpRequest request = request("/me/onboarding", accessToken)
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                .header(token.path("headerName").asText(), token.path("token").asText())
                 .POST(HttpRequest.BodyPublishers.ofByteArrays(parts)).build();
         return client.send(request, HttpResponse.BodyHandlers.ofString());
     }
@@ -348,10 +375,10 @@ class AuthControllerTest {
         int userId = registerAndSignIn();
         saveGenerationInput("Software developer");
         Map<String, String> request = Map.of("requestId", UUID.randomUUID().toString());
-        HttpResponse<String> accepted = post("/course-jobs", request, csrf());
+        HttpResponse<String> accepted = post("/course-jobs", request);
         assertEquals(202, accepted.statusCode(), accepted.body());
         long jobId = json.readTree(accepted.body()).path("id").asLong();
-        JsonNode duplicate = json.readTree(post("/course-jobs", request, csrf()).body());
+        JsonNode duplicate = json.readTree(post("/course-jobs", request).body());
         assertEquals(jobId, duplicate.path("id").asLong());
 
         JsonNode result = awaitCourseJob(jobId);
@@ -392,13 +419,13 @@ class AuthControllerTest {
         JsonNode summary = json.readTree(get("/progress").body());
         assertEquals(390, summary.path("totalXp").asInt());
         assertEquals(1, summary.path("completedChapters").asInt());
-        HttpResponse<String> nextPair = post("/course-jobs", Map.of("requestId", UUID.randomUUID().toString()), csrf());
+        HttpResponse<String> nextPair = post("/course-jobs", Map.of("requestId", UUID.randomUUID().toString()));
         assertEquals(202, nextPair.statusCode(), nextPair.body());
         JsonNode secondPair = awaitCourseJob(json.readTree(nextPair.body()).path("id").asLong());
         assertEquals("SUCCEEDED", secondPair.path("status").asText(), secondPair.toString());
         assertEquals(4, json.readTree(get("/courses").body()).size());
         assertEquals(2, json.readTree(get("/dashboard").body()).path("pairs").size());
-        assertEquals(204, post("/auth/logout", Map.of(), csrf()).statusCode());
+        assertEquals(204, post("/auth/logout", Map.of()).statusCode());
         assertEquals(401, get("/progress").statusCode());
     }
 
@@ -407,7 +434,7 @@ class AuthControllerTest {
         registerAndSignIn();
         saveGenerationInput("FAIL_SOFT_SKILLS");
         Map<String, String> request = Map.of("requestId", UUID.randomUUID().toString());
-        HttpResponse<String> accepted = post("/course-jobs", request, csrf());
+        HttpResponse<String> accepted = post("/course-jobs", request);
         assertEquals(202, accepted.statusCode(), accepted.body());
         long jobId = json.readTree(accepted.body()).path("id").asLong();
         JsonNode failed = awaitCourseJob(jobId);
@@ -416,14 +443,14 @@ class AuthControllerTest {
 
         saveGenerationInput("Software developer");
         HttpResponse<String> retry = post("/course-jobs/" + jobId + "/retry",
-                Map.of("requestId", UUID.randomUUID().toString()), csrf());
+                Map.of("requestId", UUID.randomUUID().toString()));
         assertEquals(202, retry.statusCode(), retry.body());
         long retryId = json.readTree(retry.body()).path("id").asLong();
         assertEquals("SUCCEEDED", awaitCourseJob(retryId).path("status").asText());
     }
 
     private int registerAndSignIn() throws Exception {
-        HttpResponse<String> registration = post("/auth/register", registration(""), csrf());
+        HttpResponse<String> registration = post("/auth/register", registration(""));
         assertEquals(201, registration.statusCode(), registration.body());
         assertEquals(200, login(username, PASSWORD).statusCode());
         return json.readTree(registration.body()).path("id").asInt();
@@ -434,7 +461,7 @@ class AuthControllerTest {
         int userId = registerAndSignIn();
         for (String input : List.of("MISSING_CHOICES", "UNAVAILABLE_MODEL")) {
             saveGenerationInput(input);
-            HttpResponse<String> started = post("/course-jobs", Map.of("requestId", UUID.randomUUID().toString()), csrf());
+            HttpResponse<String> started = post("/course-jobs", Map.of("requestId", UUID.randomUUID().toString()));
             assertEquals(202, started.statusCode(), started.body());
             JsonNode failed = awaitCourseJob(json.readTree(started.body()).path("id").asLong());
             assertEquals("FAILED", failed.path("status").asText(), failed.toString());
@@ -479,16 +506,16 @@ class AuthControllerTest {
         assertEquals(10, correct.path("xpAwarded").asInt());
         assertEquals(correct.path("id"), answer(first, "LESSON", "Expected", request, 200).path("id"));
         Map<String, String> explanationRequest = Map.of("attemptId", correct.path("id").asText());
-        HttpResponse<String> explained = post("/questions/" + first + "/explanations", explanationRequest, csrf());
+        HttpResponse<String> explained = post("/questions/" + first + "/explanations", explanationRequest);
         assertEquals(200, explained.statusCode(), explained.body());
         assertEquals("Sample explanation.", json.readTree(explained.body()).path("explanation").asText());
-        assertEquals(404, post("/questions/" + second + "/explanations", explanationRequest, csrf()).statusCode());
+        assertEquals(404, post("/questions/" + second + "/explanations", explanationRequest).statusCode());
         assertEquals(0, answer(first, "LESSON", "Expected", UUID.randomUUID().toString(), 200)
                 .path("xpAwarded").asInt());
         JsonNode incorrect = answer(second, "LESSON", "Other", UUID.randomUUID().toString(), 200);
         assertEquals(0, incorrect.path("score").asInt());
         assertEquals(503, post("/questions/" + second + "/explanations",
-                Map.of("attemptId", incorrect.path("id").asText()), csrf()).statusCode());
+                Map.of("attemptId", incorrect.path("id").asText())).statusCode());
         assertEquals(1, json.readTree(get("/courses/" + course + "/review").body()).size());
         assertEquals("COMPLETED", jdbc.queryForObject("SELECT status FROM chapters WHERE id = ?", String.class, chapter));
         assertEquals("COMPLETED", jdbc.queryForObject("SELECT status FROM generated_courses WHERE id = ?", String.class, course));
@@ -508,14 +535,14 @@ class AuthControllerTest {
                 "LESSON", "Saved answer", "RUNNING")).getId();
         PracticeAttempt inFlight = practiceRepository.findByUserIdAndId(userId, id).orElseThrow();
         jdbc.update("DELETE FROM practice_attempts WHERE id = ?", id);
-        assertThrows(IllegalStateException.class, () -> practiceService.completeGrading(inFlight,
+        assertThrows(IllegalStateException.class, () -> PracticeWorkerAccess.completeGrading(practiceService, inFlight,
                 new AnswerGrade(100, "Clear.", "Add examples.", "Expected explanation.")));
         assertEquals("NOT_STARTED", jdbc.queryForObject("SELECT status FROM questions WHERE id = ?", String.class, question));
         assertEquals("NOT_STARTED", jdbc.queryForObject("SELECT status FROM chapters WHERE id = ?", String.class, chapter));
         assertEquals(0, json.readTree(get("/progress").body()).path("totalXp").asInt());
         jdbc.update("DELETE FROM generated_courses WHERE id = ?", course);
         var removed = assertThrows(org.springframework.web.server.ResponseStatusException.class,
-                () -> practiceService.completeGrading(inFlight,
+                () -> PracticeWorkerAccess.completeGrading(practiceService, inFlight,
                         new AnswerGrade(100, "Clear.", "Add examples.", "Expected explanation.")));
         assertEquals(404, removed.getStatusCode().value());
     }
@@ -527,12 +554,12 @@ class AuthControllerTest {
         int chapter = insertChapter(course, "Concurrent chapter");
         int question = addQuestion(chapter, "Choose an answer.", "MULTIPLE_CHOICE");
         String path = "/questions/" + question + "/attempts";
-        JsonNode token = csrf();
+        String token = accessToken;
         Map<String, String> first = Map.of("mode", "LESSON", "answer", "Expected", "requestId", UUID.randomUUID().toString());
         Map<String, String> second = Map.of("mode", "LESSON", "answer", "Expected", "requestId", UUID.randomUUID().toString());
         CompletableFuture<HttpResponse<String>> pending = client.sendAsync(
                 writeRequest("POST", path, first, token), HttpResponse.BodyHandlers.ofString());
-        HttpResponse<String> other = post(path, second, token);
+        HttpResponse<String> other = post(path, second);
         HttpResponse<String> completed = pending.get(5, TimeUnit.SECONDS);
         assertEquals(200, completed.statusCode(), completed.body());
         assertEquals(200, other.statusCode(), other.body());
@@ -546,8 +573,8 @@ class AuthControllerTest {
                     """, userId, question, UUID.randomUUID().toString());
         }
         assertEquals(409, post(path, Map.of("mode", "LESSON", "answer", "Other",
-                "requestId", UUID.randomUUID().toString()), csrf()).statusCode());
-        assertEquals(200, post(path, first, csrf()).statusCode());
+                "requestId", UUID.randomUUID().toString())).statusCode());
+        assertEquals(200, post(path, first).statusCode());
         jdbc.update("UPDATE practice_attempts SET status = 'FAILED' WHERE user_id = ? AND status = 'RUNNING'", userId);
     }
 
@@ -572,7 +599,7 @@ class AuthControllerTest {
         assertEquals(70, passing.path("score").asInt());
         assertEquals(10, passing.path("xpAwarded").asInt());
         HttpResponse<String> explained = post("/questions/" + question + "/explanations",
-                Map.of("attemptId", passing.path("id").asText()), csrf());
+                Map.of("attemptId", passing.path("id").asText()));
         assertEquals(200, explained.statusCode(), explained.body());
         assertEquals("Sample grade.", json.readTree(explained.body()).path("explanation").asText());
     }
@@ -605,7 +632,7 @@ class AuthControllerTest {
 
     private JsonNode answer(int question, String mode, String text, String request, int expectedStatus) throws Exception {
         HttpResponse<String> response = post("/questions/" + question + "/attempts",
-                Map.of("mode", mode, "answer", text, "requestId", request), csrf());
+                Map.of("mode", mode, "answer", text, "requestId", request));
         assertEquals(expectedStatus, response.statusCode(), response.body());
         return json.readTree(response.body());
     }
@@ -631,7 +658,7 @@ class AuthControllerTest {
         int course = insertCourse(userId, "Quest course");
         int chapter = insertChapter(course, "Test questions");
         jdbc.update("INSERT INTO progress (user_id, course_id, xp) VALUES (?, ?, 40)", userId, course);
-        HttpResponse<String> goal = post("/goals", Map.of("name", "Earn points", "type", "XP", "target", "100"), csrf());
+        HttpResponse<String> goal = post("/goals", Map.of("name", "Earn points", "type", "XP", "target", "100"));
         assertEquals(201, goal.statusCode(), goal.body());
         assertEquals(40, json.readTree(get("/goals").body()).get(0).path("startValue").asInt());
         for (int count = 1; count <= 20; count++) {
@@ -645,7 +672,7 @@ class AuthControllerTest {
         String daily = "/quests/daily/claims";
         Map<String, String> claim = Map.of("requestId", UUID.randomUUID().toString());
         Map<String, String> otherClaim = Map.of("requestId", UUID.randomUUID().toString());
-        JsonNode token = csrf();
+        String token = accessToken;
         CompletableFuture<HttpResponse<String>> pendingClaim = client.sendAsync(
                 writeRequest("POST", daily, claim, token), HttpResponse.BodyHandlers.ofString());
         HttpResponse<String> second = client.send(writeRequest("POST", daily, otherClaim, token),
@@ -655,22 +682,20 @@ class AuthControllerTest {
         assertEquals(200, winner.statusCode(), winner.body());
         assertEquals(409, (first.statusCode() == 200 ? second : first).statusCode());
         assertEquals(900, json.readTree(winner.body()).path("xpAwarded").asInt());
-        assertEquals(200, post(daily, first.statusCode() == 200 ? claim : otherClaim, csrf()).statusCode());
-        assertEquals(409, post(daily, Map.of("requestId", UUID.randomUUID().toString()), csrf()).statusCode());
+        assertEquals(200, post(daily, first.statusCode() == 200 ? claim : otherClaim).statusCode());
+        assertEquals(409, post(daily, Map.of("requestId", UUID.randomUUID().toString())).statusCode());
         assertEquals(900, json.readTree(get("/goals").body()).get(0).path("currentValue").asInt());
         int goalId = json.readTree(get("/goals").body()).get(0).path("id").asInt();
         String goalPath = "/goals/" + goalId;
-        assertEquals(204, write("PATCH", goalPath, Map.of("name", "Earn more points", "type", "XP", "target", "1000"),
-                csrf()).statusCode());
+        assertEquals(204, write("PATCH", goalPath, Map.of("name", "Earn more points", "type", "XP", "target", "1000")).statusCode());
         JsonNode updatedGoal = json.readTree(get("/goals").body()).get(0);
         assertEquals("Earn more points", updatedGoal.path("name").asText());
         assertEquals(1000, updatedGoal.path("target").asInt());
         assertEquals(40, updatedGoal.path("startValue").asInt());
         assertEquals(900, updatedGoal.path("currentValue").asInt());
-        assertEquals(404, write("PATCH", "/goals/-1", Map.of("name", "Missing", "type", "XP", "target", "1000"),
-                csrf()).statusCode());
+        assertEquals(404, write("PATCH", "/goals/-1", Map.of("name", "Missing", "type", "XP", "target", "1000")).statusCode());
         assertEquals(204, write("PATCH", goalPath, Map.of("name", "Answer more questions", "type", "QUESTIONS",
-                "target", "30"), csrf()).statusCode());
+                "target", "30")).statusCode());
         JsonNode changedGoal = json.readTree(get("/goals").body()).get(0);
         assertEquals(20, changedGoal.path("startValue").asInt());
         assertEquals(0, changedGoal.path("currentValue").asInt());
@@ -682,16 +707,16 @@ class AuthControllerTest {
                     """, course, count + 1);
         }
         String monthly = "/quests/monthly/claims";
-        HttpResponse<String> monthlyResult = post(monthly, Map.of("requestId", UUID.randomUUID().toString()), csrf());
+        HttpResponse<String> monthlyResult = post(monthly, Map.of("requestId", UUID.randomUUID().toString()));
         assertEquals(200, monthlyResult.statusCode(), monthlyResult.body());
-        assertEquals(409, post(monthly, Map.of("requestId", UUID.randomUUID().toString()), csrf()).statusCode());
+        assertEquals(409, post(monthly, Map.of("requestId", UUID.randomUUID().toString())).statusCode());
         assertEquals(30940, json.readTree(get("/progress").body()).path("totalXp").asInt());
         assertEquals(7, json.readTree(get("/progress").body()).path("recentXp").size());
     }
 
     @Test
     void dashboardRestoresOnlyAnOwnedCourseAndChapter() throws Exception {
-        HttpResponse<String> created = post("/auth/register", registration(""), csrf());
+        HttpResponse<String> created = post("/auth/register", registration(""));
         assertEquals(201, created.statusCode(), created.body());
         int userId = json.readTree(created.body()).path("id").asInt();
         String otherUsername = username + "-other";
@@ -720,7 +745,7 @@ class AuthControllerTest {
         assertEquals(404, saveLocation(otherCourse, null).statusCode());
         assertEquals(404, saveLocation(technical, softSkillsChapter).statusCode());
         assertEquals(204, saveLocation(softSkills, softSkillsChapter).statusCode());
-        assertEquals(204, post("/auth/logout", Map.of(), csrf()).statusCode());
+        assertEquals(204, post("/auth/logout", Map.of()).statusCode());
         assertEquals(200, login(username, PASSWORD).statusCode());
 
         JsonNode restored = json.readTree(get("/dashboard").body());
@@ -748,10 +773,8 @@ class AuthControllerTest {
         Map<String, Integer> body = new java.util.HashMap<>();
         body.put("courseId", courseId);
         body.put("chapterId", chapterId);
-        JsonNode csrf = csrf();
-        HttpRequest request = HttpRequest.newBuilder(uri("/me/navigation"))
+        HttpRequest request = request("/me/navigation", accessToken)
                 .header("Content-Type", "application/json")
-                .header(csrf.path("headerName").asText(), csrf.path("token").asText())
                 .PUT(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)))
                 .build();
         return client.send(request, HttpResponse.BodyHandlers.ofString());
@@ -765,45 +788,36 @@ class AuthControllerTest {
         return jdbc.queryForObject("SELECT password_hash FROM users WHERE username = ?", String.class, name);
     }
 
-    private String sessionId() {
-        return cookies.getCookieStore().getCookies().stream()
-                .filter(cookie -> cookie.getName().equals("JSESSIONID"))
-                .findFirst().map(HttpCookie::getValue).orElseThrow();
-    }
-
-    private JsonNode csrf() throws Exception {
-        HttpResponse<String> response = get("/auth/csrf");
-        assertEquals(200, response.statusCode(), response.body());
-        return json.readTree(response.body());
-    }
-
     private HttpResponse<String> get(String path) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(uri(path)).GET().build();
-        return client.send(request, HttpResponse.BodyHandlers.ofString());
+        return client.send(request(path, accessToken).GET().build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    private HttpResponse<String> post(String path, Map<String, String> body, JsonNode csrf) throws Exception {
-        return write("POST", path, body, csrf);
+    private HttpResponse<String> post(String path, Map<String, String> body) throws Exception {
+        return write("POST", path, body);
     }
 
-    private HttpResponse<String> write(String method, String path, Map<String, String> body, JsonNode csrf)
+    private HttpResponse<String> write(String method, String path, Map<String, String> body) throws Exception {
+        String token = "/auth/register".equals(path) ? null : accessToken;
+        return client.send(writeRequest(method, path, body, token), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpRequest writeRequest(String method, String path, Map<String, String> body, String token)
             throws Exception {
-        return client.send(writeRequest(method, path, body, csrf), HttpResponse.BodyHandlers.ofString());
+        return request(path, token).header("Content-Type", "application/json")
+                .method(method, HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)))
+                .build();
     }
 
-    private HttpRequest writeRequest(String method, String path, Map<String, String> body, JsonNode csrf)
-            throws Exception {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(uri(path))
-                .header("Content-Type", "application/json")
-                .method(method, HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));
-        if (csrf != null) {
-            builder.header(csrf.path("headerName").asText(), csrf.path("token").asText());
+    private HttpRequest.Builder request(String path, String token) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(uri(path));
+        if (token != null) {
+            builder.header("Authorization", "Bearer " + token);
         }
-        return builder.build();
+        return builder;
     }
 
     @Test
-    void profileChangesInvalidateOtherSessionsAndDeletionRemovesOwnedData() throws Exception {
+    void profileChangesInvalidateOtherTokensAndDeletionRemovesOwnedData() throws Exception {
         int userId = registerAndSignIn();
         int course = insertCourse(userId, "Owned course");
         int chapter = insertChapter(course, "Owned chapter");
@@ -822,34 +836,29 @@ class AuthControllerTest {
                 userId, UUID.randomUUID().toString());
         jdbc.update("INSERT INTO progress (user_id, course_id, xp) VALUES (?, ?, 10)", userId, course);
         String reservedName = username + "-reserved";
-        assertEquals(201, post("/auth/register", Map.of("username", reservedName, "password", PASSWORD), csrf()).statusCode());
-        assertEquals(409, write("PATCH", "/me", Map.of("username", reservedName), csrf()).statusCode());
-        assertEquals(400, write("PATCH", "/me", Map.of("username", "invalid@name"), csrf()).statusCode());
+        assertEquals(201, post("/auth/register", Map.of("username", reservedName, "password", PASSWORD)).statusCode());
+        assertEquals(409, write("PATCH", "/me", Map.of("username", reservedName)).statusCode());
+        assertEquals(400, write("PATCH", "/me", Map.of("username", "invalid@name")).statusCode());
 
         String name = username + "-renamed";
-        HttpResponse<String> updated = write("PATCH", "/me", Map.of("username", name), csrf());
+        HttpResponse<String> updated = write("PATCH", "/me", Map.of("username", name));
         assertEquals(200, updated.statusCode(), updated.body());
         assertEquals(name, json.readTree(get("/me").body()).path("username").asText());
-        CookieManager secondSession = new CookieManager();
-        try (HttpClient secondClient = HttpClient.newBuilder().cookieHandler(secondSession).build()) {
-            HttpClient firstClient = client;
-            client = secondClient;
-            try {
-                assertEquals(200, login(name, PASSWORD).statusCode());
-            } finally {
-                client = firstClient;
-            }
-            String replacement = "synthetic-updated-password";
-            assertEquals(400, write("PUT", "/me/password",
-                    Map.of("currentPassword", "wrong", "newPassword", replacement), csrf()).statusCode());
-            assertEquals(204, write("PUT", "/me/password",
-                    Map.of("currentPassword", PASSWORD, "newPassword", replacement), csrf()).statusCode());
-            HttpRequest secondRequest = HttpRequest.newBuilder(uri("/me")).GET().build();
-            assertEquals(401, secondClient.send(secondRequest, HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertEquals(401, login(name, PASSWORD).statusCode());
-            assertEquals(200, login(name, replacement).statusCode());
-            assertEquals(204, post("/me/account-deletion", Map.of("password", replacement), csrf()).statusCode());
-        }
+        String firstToken = accessToken;
+        assertEquals(200, login(name, PASSWORD).statusCode());
+        String secondToken = accessToken;
+        accessToken = firstToken;
+        String replacement = "synthetic-updated-password";
+        assertEquals(400, write("PUT", "/me/password",
+                Map.of("currentPassword", "wrong", "newPassword", replacement)).statusCode());
+        assertEquals(204, write("PUT", "/me/password",
+                Map.of("currentPassword", PASSWORD, "newPassword", replacement)).statusCode());
+        assertEquals(401, get("/me").statusCode());
+        accessToken = secondToken;
+        assertEquals(401, get("/me").statusCode());
+        assertEquals(401, login(name, PASSWORD).statusCode());
+        assertEquals(200, login(name, replacement).statusCode());
+        assertEquals(204, post("/me/account-deletion", Map.of("password", replacement)).statusCode());
         assertEquals(401, get("/me").statusCode());
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM generated_courses WHERE id = ?", Integer.class, course));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM progress WHERE user_id = ?", Integer.class, userId));
@@ -879,16 +888,16 @@ class AuthControllerTest {
         assertEquals(200, filtered.statusCode(), filtered.body());
         assertEquals(1, json.readTree(filtered.body()).path("total").asInt());
         String user = "/admin/users/" + candidateId;
-        assertEquals(204, post(user + "/xp-reset", Map.of(), csrf()).statusCode());
+        assertEquals(204, post(user + "/xp-reset", Map.of()).statusCode());
         assertEquals(0, jdbc.queryForObject("SELECT SUM(xp) FROM progress WHERE user_id = ?", Integer.class, candidateId));
         assertEquals("COMPLETED", jdbc.queryForObject("SELECT status FROM chapters WHERE id = ?", String.class, chapterId));
-        assertEquals(204, post(user + "/progress-reset", Map.of(), csrf()).statusCode());
+        assertEquals(204, post(user + "/progress-reset", Map.of()).statusCode());
         assertEquals("NOT_STARTED", jdbc.queryForObject("SELECT status FROM chapters WHERE id = ?", String.class, chapterId));
         assertEquals("ACTIVE", jdbc.queryForObject("SELECT status FROM generated_courses WHERE id = ?", String.class, courseId));
-        assertEquals(204, write("PATCH", user, Map.of("active", "false"), csrf()).statusCode());
+        assertEquals(204, write("PATCH", user, Map.of("active", "false")).statusCode());
         assertEquals(1, json.readTree(get("/admin/users?search=" + candidateName + "&status=SUSPENDED")
                 .body()).path("total").asInt());
-        assertEquals(204, write("PATCH", user, Map.of("active", "true"), csrf()).statusCode());
+        assertEquals(204, write("PATCH", user, Map.of("active", "true")).statusCode());
         HttpResponse<String> overviewResponse = get("/admin/overview");
         assertEquals(200, overviewResponse.statusCode());
         JsonNode overview = json.readTree(overviewResponse.body());
@@ -907,10 +916,10 @@ class AuthControllerTest {
         assertEquals(1, coursePage.path("items").size());
 
         String course = "/admin/courses/" + courseId;
-        assertEquals(204, write("PATCH", course, Map.of("status", "ARCHIVED"), csrf()).statusCode());
+        assertEquals(204, write("PATCH", course, Map.of("status", "ARCHIVED")).statusCode());
         assertEquals("ARCHIVED", json.readTree(get(course).body()).path("status").asText());
-        assertEquals(204, write("PATCH", course, Map.of("status", "ACTIVE"), csrf()).statusCode());
-        assertEquals(204, write("DELETE", course, Map.of(), csrf()).statusCode());
+        assertEquals(204, write("PATCH", course, Map.of("status", "ACTIVE")).statusCode());
+        assertEquals(204, write("DELETE", course, Map.of()).statusCode());
         assertEquals(404, get(course).statusCode());
     }
 
@@ -936,6 +945,175 @@ class AuthControllerTest {
         JsonNode courses = json.readTree(coursesResponse.body());
         assertEquals(1, courses.path("total").asInt());
         assertEquals(matchingCourse, courses.path("items").get(0).path("id").asInt());
+    }
+
+    @Test
+    void bearerAuthenticationRejectsBadHeadersTamperingAndCookiesAndCreatesNoSession() throws Exception {
+        registerAndSignIn();
+        var request = MockMvcRequestBuilders.get("/api/v1/me");
+        var authenticated = mvc.perform(request.header("Authorization", "Bearer " + accessToken)).andReturn();
+        assertEquals(200, authenticated.getResponse().getStatus());
+        assertNull(authenticated.getRequest().getSession(false));
+
+        var anonymous = mvc.perform(MockMvcRequestBuilders.get("/api/v1/me")).andReturn();
+        assertEquals(401, anonymous.getResponse().getStatus());
+        assertNull(anonymous.getRequest().getSession(false));
+
+        int signature = accessToken.lastIndexOf('.') + 1;
+        String tampered = accessToken.substring(0, signature)
+                + (accessToken.charAt(signature) == 'A' ? 'B' : 'A') + accessToken.substring(signature + 1);
+        for (String header : List.of("Basic abc", "Bearer", "Bearer malformed", "Bearer " + tampered)) {
+            var result = client.send(HttpRequest.newBuilder(uri("/me")).header("Authorization", header).GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(401, result.statusCode());
+            assertEquals("Bearer", result.headers().firstValue("WWW-Authenticate").orElseThrow());
+            assertTrue(result.headers().allValues("Set-Cookie").isEmpty());
+        }
+        var cookieOnly = client.send(HttpRequest.newBuilder(uri("/me"))
+                .header("Cookie", "JSESSIONID=" + accessToken).GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(401, cookieOnly.statusCode());
+        assertEquals(404, get("/auth/csrf").statusCode());
+    }
+
+    @Test
+    void methodSecurityChecksSpringBeansAndRejectsAnotherUsersIdentity() throws Exception {
+        int myId = registerAndSignIn();
+        assertThrows(AuthenticationCredentialsNotFoundException.class, () -> admin.users("%", "", "", 0));
+        var principal = identities.loadUserByUsername(username);
+        authenticate(principal);
+        assertThrows(AccessDeniedException.class, () -> admin.users("%", "", "", 0));
+        assertThrows(AccessDeniedException.class, admin::overview);
+        assertThrows(AccessDeniedException.class, () -> admin.changeCourse(-1, "ARCHIVED"));
+        assertThrows(AccessDeniedException.class, () -> dashboard.load(myId + 1));
+        assertThrows(AccessDeniedException.class, () -> dashboard.saveLocation(myId + 1, null));
+        assertTrue(dashboard.load(myId).getCourses().isEmpty());
+
+        addRole(myId, "SUPER_ADMIN");
+        authenticate(identities.loadUserByUsername(username));
+        assertTrue(admin.roles().contains("SUPER_ADMIN"));
+        assertTrue(admin.users("%", "", "", 0).total() >= 1);
+        assertTrue(admin.overview().users() >= 1);
+    }
+
+    @Test
+    void eachAdministrativePermissionAppliesOnlyToItsOwnRoutesAndUpdatesOnExistingToken() throws Exception {
+        int viewer = registerAndSignIn();
+        String targetName = "target-" + UUID.randomUUID();
+        jdbc.update("INSERT INTO users (username) VALUES (?)", targetName);
+        int target = jdbc.queryForObject("SELECT id FROM users WHERE username = ?", Integer.class, targetName);
+        int course = insertCourse(target, "Restricted course");
+        String userPath = "/admin/users/" + target;
+        String coursePath = "/admin/courses/" + course;
+
+        assertEquals(403, get(userPath).statusCode());
+        assertEquals(403, write("PATCH", userPath, Map.of("active", "false")).statusCode());
+        assertEquals(403, post(userPath + "/xp-reset", Map.of()).statusCode());
+        assertEquals(403, post(userPath + "/progress-reset", Map.of()).statusCode());
+        assertEquals(403, get(coursePath).statusCode());
+        assertEquals(403, write("PATCH", coursePath, Map.of("status", "ARCHIVED")).statusCode());
+        assertEquals(403, write("DELETE", coursePath, Map.of()).statusCode());
+        assertEquals(403, get("/admin/analytics").statusCode());
+
+        int delegatedRole = addDelegatedRole(viewer);
+        grantPermission(delegatedRole, "manage_users");
+        assertEquals(200, get("/admin/users").statusCode());
+        assertEquals(200, get(userPath).statusCode());
+        assertEquals(200, get("/admin/users/roles").statusCode());
+        assertEquals(204, post(userPath + "/xp-reset", Map.of()).statusCode());
+        assertEquals(204, post(userPath + "/progress-reset", Map.of()).statusCode());
+        assertEquals(403, write("PATCH", userPath, Map.of("role", "SUPER_ADMIN")).statusCode());
+        assertEquals(403, write("PATCH", "/admin/users/" + viewer, Map.of("active", "false")).statusCode());
+        assertEquals(403, get("/admin/courses").statusCode());
+        assertEquals(403, get("/admin/overview").statusCode());
+        addRole(target, "SUPER_ADMIN");
+        assertEquals(403, write("PATCH", userPath, Map.of("active", "false")).statusCode());
+
+        jdbc.update("DELETE FROM role_permissions WHERE role_id = ?", delegatedRole);
+        grantPermission(delegatedRole, "manage_courses");
+        assertEquals(403, get("/admin/users").statusCode());
+        assertEquals(403, get("/admin/analytics").statusCode());
+        assertEquals(200, get("/admin/courses").statusCode());
+        assertEquals(200, get(coursePath).statusCode());
+        assertEquals(204, write("PATCH", coursePath, Map.of("status", "ARCHIVED")).statusCode());
+        assertEquals(204, write("PATCH", coursePath, Map.of("status", "ACTIVE")).statusCode());
+        assertEquals(204, write("DELETE", coursePath, Map.of()).statusCode());
+
+        jdbc.update("DELETE FROM role_permissions WHERE role_id = ?", delegatedRole);
+        grantPermission(delegatedRole, "view_analytics");
+        assertEquals(403, get("/admin/users/roles").statusCode());
+        assertEquals(403, get("/admin/courses").statusCode());
+        assertEquals(200, get("/admin/overview").statusCode());
+        assertEquals(200, get("/admin/analytics").statusCode());
+
+        jdbc.update("DELETE FROM user_roles WHERE user_id = ? AND role_id = ?", viewer, delegatedRole);
+        assertEquals(403, get("/admin/analytics").statusCode());
+        assertEquals(200, get("/dashboard").statusCode());
+    }
+
+    @Test
+    void suspensionReactivationAndAdministratorRoleEditsLeaveOldTokensRevoked() throws Exception {
+        int candidate = registerAndSignIn();
+        String originalToken = accessToken;
+        String candidateName = username;
+        username = "admin-" + UUID.randomUUID();
+        int adminId = registerAndSignIn();
+        addRole(adminId, "SUPER_ADMIN");
+        String administratorToken = accessToken;
+        String userPath = "/admin/users/" + candidate;
+
+        assertEquals(204, write("PATCH", userPath, Map.of("active", "false")).statusCode());
+        accessToken = originalToken;
+        assertEquals(401, get("/me").statusCode());
+        accessToken = administratorToken;
+        assertEquals(204, write("PATCH", userPath, Map.of("active", "true")).statusCode());
+        accessToken = originalToken;
+        assertEquals(401, get("/me").statusCode());
+        assertEquals(200, login(candidateName, PASSWORD).statusCode());
+        String reactivatedToken = accessToken;
+        accessToken = administratorToken;
+        assertEquals(204, write("PATCH", userPath, Map.of("role", "SUPER_ADMIN")).statusCode());
+        accessToken = reactivatedToken;
+        assertEquals(401, get("/me").statusCode());
+        assertEquals(200, login(candidateName, PASSWORD).statusCode());
+        assertEquals(200, get("/admin/users").statusCode());
+    }
+
+    @Test
+    void workerCannotGrantProgressToASuspendedAccount() throws Exception {
+        int userId = registerAndSignIn();
+        int course = insertCourse(userId, "Suspension during grading");
+        int chapter = insertChapter(course, "Chapter");
+        int question = addQuestion(chapter, "Question?", "SHORT_ANSWER");
+        long id = practiceRepository.save(new AnswerAttempt(userId, question, UUID.randomUUID().toString(),
+                "LESSON", "Saved answer", "RUNNING")).getId();
+        PracticeAttempt inFlight = practiceRepository.findByUserIdAndId(userId, id).orElseThrow();
+        jdbc.update("UPDATE users SET is_active = FALSE WHERE id = ?", userId);
+        assertThrows(BadCredentialsException.class, () -> PracticeWorkerAccess.completeGrading(
+                practiceService, inFlight, new AnswerGrade(100, "Clear.", "More detail.", "Feedback.")));
+        assertEquals("NOT_STARTED", jdbc.queryForObject("SELECT status FROM questions WHERE id = ?", String.class, question));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM progress WHERE user_id = ?", Integer.class, userId));
+        assertEquals("RUNNING", practiceRepository.findByUserIdAndId(userId, id).orElseThrow().status());
+    }
+
+    private void authenticate(AccountPrincipal account) {
+        SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                account, null, account.getAuthorities()));
+    }
+
+    private void addRole(int user, String role) {
+        jdbc.update("INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = ?", user, role);
+    }
+
+    private int addDelegatedRole(int user) {
+        String name = "delegated-" + UUID.randomUUID();
+        jdbc.update("INSERT INTO roles (name) VALUES (?)", name);
+        addRole(user, name);
+        return jdbc.queryForObject("SELECT id FROM roles WHERE name = ?", Integer.class, name);
+    }
+
+    private void grantPermission(int role, String permission) {
+        jdbc.update("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE name = ?",
+                role, permission);
     }
 
     private URI uri(String path) {

@@ -20,7 +20,6 @@ public interface AccountRepository extends JpaRepository<UserAccount, Integer> {
 
     Optional<UserAccount> findByUsername(String username);
     Optional<UserAccount> findByEmail(String email);
-    boolean existsByIdAndActiveTrueAndSessionVersion(int id, int version);
     int countByActiveTrue();
     int countByCreatedAtGreaterThanEqual(LocalDateTime start);
 
@@ -32,9 +31,19 @@ public interface AccountRepository extends JpaRepository<UserAccount, Integer> {
         return findById(id).map(AccountRepository::account);
     }
 
+    default Optional<Account> findTokenAccount(int id, int version, String tokenId) {
+        return findActiveTokenAccount(id, version, tokenId).map(AccountRepository::account);
+    }
+
+    @Query("""
+            select u from UserAccount u where u.id = :id and u.active = true and u.credentialVersion = :version
+                and not exists (select 1 from RevokedToken r where r.tokenId = :tokenId)
+            """)
+    Optional<UserAccount> findActiveTokenAccount(int id, int version, String tokenId);
+
     private static Account account(UserAccount user) {
         return new Account(user.getId(), user.getUsername(), user.getEmail(), user.getPasswordHash(),
-                user.isActive(), user.getSessionVersion());
+                user.isActive(), user.getCredentialVersion());
     }
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -61,7 +70,7 @@ public interface AccountRepository extends JpaRepository<UserAccount, Integer> {
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
-            update UserAccount u set u.passwordHash = :password, u.sessionVersion = u.sessionVersion + 1
+            update UserAccount u set u.passwordHash = :password, u.credentialVersion = u.credentialVersion + 1
             where u.id = :userId
             """)
     void changePassword(int userId, String password);

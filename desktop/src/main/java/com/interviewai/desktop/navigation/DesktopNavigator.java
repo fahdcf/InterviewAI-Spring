@@ -65,10 +65,12 @@ public class DesktopNavigator {
     }
 
     public void showLogin(String message) {
+        authApi.clearAuthentication();
         show("login-view.fxml", new LoginController(authApi, courseJobs, this, executor, message));
     }
 
     public void showRegistration() {
+        authApi.clearAuthentication();
         show("register-view.fxml", new RegisterController(authApi, this, executor));
     }
 
@@ -111,11 +113,17 @@ public class DesktopNavigator {
     }
 
     public void showConnection() {
+        authApi.clearAuthentication();
         show("connection-view.fxml",
                 new ConnectionController(healthApi, executor, backendAddress, () -> showLogin("")));
     }
 
     public void dispose() {
+        authApi.clearAuthentication();
+        disposeScreen();
+    }
+
+    private void disposeScreen() {
         if (currentScreen != null) {
             currentScreen.dispose();
         }
@@ -126,7 +134,7 @@ public class DesktopNavigator {
         loader.setControllerFactory(controllerType -> controller);
         try {
             Parent root = loader.load();
-            dispose();
+            disposeScreen();
             currentScreen = controller;
             if (stage.getScene() == null) {
                 stage.setScene(new Scene(root));

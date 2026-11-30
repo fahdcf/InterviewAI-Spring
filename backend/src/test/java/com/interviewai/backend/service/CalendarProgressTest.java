@@ -4,6 +4,8 @@ import com.interviewai.backend.dto.request.GoalRequest;
 import com.interviewai.backend.dto.request.RegisterRequest;
 import com.interviewai.backend.dto.response.GoalResponse;
 import com.interviewai.backend.dto.response.QuestResponse;
+import com.interviewai.backend.security.AccountDetailsService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -13,6 +15,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 
@@ -44,6 +48,12 @@ class CalendarProgressTest {
     @Autowired private QuestService quests;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private AdjustableClock clock;
+    @Autowired private AccountDetailsService identities;
+
+    @AfterEach
+    void clearAuthentication() {
+        SecurityContextHolder.clearContext();
+    }
 
     @Test
     void allGoalTypesKeepTheirBaselineAndProgressUsesLocalDates() {
@@ -176,7 +186,11 @@ class CalendarProgressTest {
         RegisterRequest request = new RegisterRequest();
         request.setUsername("calendar-" + UUID.randomUUID());
         request.setPassword("synthetic-calendar-password");
-        return accounts.register(request).getId();
+        int userId = accounts.register(request).getId();
+        var principal = identities.loadUserByUsername(request.getUsername());
+        SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                principal, null, principal.getAuthorities()));
+        return userId;
     }
 
     private int course(int userId, String name) {

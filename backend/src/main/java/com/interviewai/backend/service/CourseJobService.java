@@ -3,6 +3,7 @@ package com.interviewai.backend.service;
 import com.interviewai.backend.model.CourseJob;
 import com.interviewai.backend.repository.CourseJobRepository;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -10,6 +11,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.Optional;
 
 @Service
+@PreAuthorize("isAuthenticated() and principal.userId == #userId")
 public class CourseJobService {
 
     private final CourseJobRepository jobs;

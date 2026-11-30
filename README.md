@@ -22,7 +22,7 @@ Open a lesson from a selected chapter to practice multiple-choice and short-answ
 
 **Progress and quests** displays the seven-day XP chart, estimated practice time, editable goals, leaderboard, and quest countdowns. A daily reward grants 900 XP after 20 answers and starts a new progress cycle. The monthly reward grants 30,000 XP after 12 completed chapters. The backend checks and awards each reward in one transaction. Set `APP_TIME_ZONE` to change the calendar used for streaks and quests. It defaults to `Africa/Casablanca`.
 
-**Profile** lets candidates and administrators change their username and password. Changing a password ends existing sessions. Candidates can delete their own account after confirming the password.
+**Profile** lets candidates and administrators change their username and password. Changing a password revokes existing access tokens. Candidates can delete their own account after confirming the password.
 
 Administrators can review usage and sign-up trends, filter users and courses, manage user access, reset XP or lesson progress, and archive or delete courses. Spring Security checks permissions on each administrative endpoint.
 
@@ -36,12 +36,13 @@ The baseline matches [InterviewAI at b5aebcf](https://github.com/fahdcf/Intervie
 
 Install JDK 21 and start a MySQL 8.4 development database. Create an empty schema named `interviewai_spring` and grant the backend's database user access to it. Flyway creates the tables and reference roles when the backend first starts. For an existing database, follow the [database upgrade instructions](docs/database-upgrade.md).
 
-In PowerShell, set the database credentials and start the backend.
+Build the current backend and desktop together for JWT sign-in. In PowerShell, set the database credentials, generate a local signing key, and start the backend. Keep a stable key across normal restarts.
 
 ```powershell
 $env:DB_URL = 'jdbc:mysql://127.0.0.1:3306/interviewai_spring'
 $env:DB_USER = 'interviewai'
 $env:DB_PASSWORD = Read-Host 'MySQL password' -MaskInput
+$env:JWT_SECRET = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
 # Optional for browsing existing courses. Required to generate new ones.
 $env:GEMINI_API_KEY = Read-Host 'Gemini API key' -MaskInput
 # Required for short-answer grading.
@@ -79,7 +80,8 @@ Short-answer grading and multiple-choice explanations send the question, expecte
 
 ## How the two apps work together
 
-- **Sign-in** uses Spring Security to check the account and BCrypt password. JavaFX keeps the session cookie in memory and fetches a CSRF token from the backend before each write.
+- **Sign-in** uses Spring Security to verify credentials. JavaFX keeps a short-lived JWT in memory and sends it as a Bearer credential. Sign-out revokes the current token. [Authentication guide](docs/authentication.md)
+- **Permissions** are checked at the service layer. Candidate resource lookups use the signed-in owner's ID. [Authorization guide](docs/authorization.md)
 - **Course generation** saves a job and returns its ID. JavaFX checks the job for progress while the backend requests and validates both courses. The backend writes the pair together when both are ready.
 - **Answer submission** uses a request ID so retrying the same submission returns the existing attempt. Multiple-choice scores return immediately. JavaFX polls for short-answer grades, and the backend saves the result, progress and any XP together.
 - **Quest claims** lock the candidate's account while checking eligibility and saving the reward. Concurrent requests for the same reward can award XP only once.
@@ -90,14 +92,14 @@ Short-answer grading and multiple-choice explanations send the question, expecte
 .\mvnw.cmd clean verify
 ```
 
-The default test run uses a disposable in-memory database and local Gemini and OpenRouter fixtures. The backend HTTP suite covers accounts, sessions, course generation, lessons, review, progress, quest rewards, and administration. Desktop tests cover connection responses.
+The default test run uses a disposable in-memory database and local Gemini and OpenRouter fixtures. The backend HTTP suite covers JWT sign-in, revocation, authorization, course generation, lessons, review, progress, quest rewards, and administration. Desktop tests cover connection responses and bearer requests.
 
 To run the backend tests against a separate MySQL database, configure `TEST_DB_URL`, `TEST_DB_USER` and `TEST_DB_PASSWORD`, then run `.\mvnw.cmd -pl backend test`. Use a disposable database since the suite inserts test accounts and changes their roles and status.
 
 Run `.\mvnw.cmd -pl desktop -Pui-tests test` from an interactive desktop to check the JavaFX views. To build the Windows desktop ZIP and runnable backend JAR, run `.\scripts\package-windows.ps1`. See the [migration status](docs/migration-status.md) and [release checklist](docs/release-checklist.md) for verification and remaining release checks.
 
-The Windows verification used Temurin JDK 21.0.11, Spring Boot 3.5.16, JavaFX 21.0.11, and MySQL 8.4.13. Flyway applies migrations through V8.
+The Windows verification used Temurin JDK 21.0.11, Spring Boot 3.5.16, JavaFX 21.0.11, and MySQL 8.4.13. Flyway applies migrations through V9.
 ## API contract
 
-The backend serves its OpenAPI JSON at `/v3/api-docs` and YAML at `/v3/api-docs.yaml`. The contract includes request and response DTOs, multipart uploads, page parameters, session and CSRF requirements, errors, and job states. Read it alongside the controller methods when implementing a desktop feature. A backend test compares documented routes with the registered controllers.
+The backend serves its OpenAPI JSON at `/v3/api-docs` and YAML at `/v3/api-docs.yaml`. The contract includes request and response DTOs, multipart uploads, page parameters, JWT bearer authentication, errors, and job states. Read it alongside the controller methods when implementing a desktop feature. A backend test compares documented routes with the registered controllers.
 For the Docker deployment with HTTPS and persistent MySQL storage, follow [the deployment steps](docs/deployment.md).

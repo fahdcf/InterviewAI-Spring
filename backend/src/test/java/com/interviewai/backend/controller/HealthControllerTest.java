@@ -57,8 +57,11 @@ class HealthControllerTest {
             assertTrue(paths.path("/api/v1/me/onboarding").path("post").path("requestBody")
                     .path("content").has("multipart/form-data"));
             JsonNode security = paths.path("/api/v1/goals/{id}").path("patch").path("security").get(0);
-            assertTrue(security.has("session"));
-            assertTrue(security.has("csrf"));
+            assertTrue(security.has("bearerAuth"));
+            assertEquals(1, security.size());
+            assertEquals("bearer", api.path("components").path("securitySchemes").path("bearerAuth").path("scheme").asText());
+            assertTrue(paths.path("/api/v1/auth/login").path("post").path("security").isEmpty());
+            assertFalse(paths.has("/api/v1/auth/csrf"));
             assertTrue(paths.path("/api/v1/health").path("get").path("security").isEmpty());
             assertFalse(response.body().contains("password_hash"));
             assertTrue(api.path("components").path("schemas").path("CourseJob").path("properties")

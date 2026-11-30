@@ -1,5 +1,7 @@
 # Test evidence
 
+This page records the original JavaFX and Spring Boot migration. See the [JWT verification results](authentication.md#verification) for current authentication and authorization coverage.
+
 Run the normal suites from the repository root with JDK 21. The wrapper runs tests during `verify`. The MySQL CI job uses a disposable MySQL 8.4.13 service. The default local suite uses H2. Maven Enforcer checks both module dependency boundaries.
 
 | Concern | Evidence |

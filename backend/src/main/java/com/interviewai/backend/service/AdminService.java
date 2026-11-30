@@ -20,6 +20,8 @@ import com.interviewai.backend.security.AccountPrincipal;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -75,6 +77,7 @@ public class AdminService {
         this.clock = clock;
     }
 
+    @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_users')")
     public AdminPage<AdminUser> users(String search, String status, String role, int page) {
         validatePage(page);
         validateStatus(status, "ACTIVE", "SUSPENDED");
@@ -94,18 +97,22 @@ public class AdminService {
         return new AdminPage<>(users, page, (int) result.getTotalElements());
     }
 
+    @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_users')")
     public AdminUser user(int id) {
         return accounts.findAdminUser(id)
                 .map(summary -> toAdminUser(summary, accounts.findRoles(id)))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User unavailable."));
     }
 
+    @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_users')")
     public List<String> roles() {
         return roles.findNames();
     }
 
     @Transactional
-    public void editUser(AccountPrincipal actor, int id, String email, String role, Boolean active) {
+    @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_users')")
+    public void editUser(int id, String email, String role, Boolean active) {
+        AccountPrincipal actor = currentAdmin();
         UserAccount current = lockManagedUser(actor, id);
         if (actor.getUserId() == id && (Boolean.FALSE.equals(active) || role != null)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Change your own access from another administrator account.");
@@ -125,7 +132,9 @@ public class AdminService {
     }
 
     @Transactional
-    public void reset(AccountPrincipal actor, int id, boolean allProgress) {
+    @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_users')")
+    public void reset(int id, boolean allProgress) {
+        AccountPrincipal actor = currentAdmin();
         lockManagedUser(actor, id);
         progress.resetXp(id);
         if (allProgress) {
@@ -137,6 +146,7 @@ public class AdminService {
         }
     }
 
+    @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_courses')")
     public AdminPage<AdminCourse> courses(String search, String status, int page) {
         validatePage(page);
         validateStatus(status, "ACTIVE", "ARCHIVED", "COMPLETED");
@@ -146,31 +156,39 @@ public class AdminService {
                 page, (int) result.getTotalElements());
     }
 
+    @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_courses')")
     public AdminCourse course(int id) {
+        return findCourse(id);
+    }
+
+    private AdminCourse findCourse(int id) {
         return courses.findAdminCourse(id).map(AdminService::toAdminCourse)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Course unavailable."));
     }
 
     @Transactional
+    @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_courses')")
     public void changeCourse(int id, String status) {
         if (status.isBlank()) {
             throw new IllegalArgumentException("A course status is required.");
         }
         validateStatus(status, "ACTIVE", "ARCHIVED", "COMPLETED");
-        AdminCourse current = course(id);
+        AdminCourse current = findCourse(id);
         accounts.lockById(current.userId());
         courses.setCourseStatus(id, status);
     }
 
     @Transactional
+    @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_courses')")
     public void deleteCourse(int id) {
-        AdminCourse current = course(id);
+        AdminCourse current = findCourse(id);
         accounts.lockById(current.userId());
         feedback.deleteForCourse(id);
         courses.deleteCourse(id);
     }
 
     @Transactional(readOnly = true)
+    @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('view_analytics')")
     public AdminOverview overview() {
         LocalDate today = LocalDate.now(clock);
         LocalDateTime daily = utcStart(today);
@@ -222,6 +240,10 @@ public class AdminService {
             counts.put(row.getDay().toString(), row.getTotal());
         }
         return counts;
+    }
+
+    private AccountPrincipal currentAdmin() {
+        return (AccountPrincipal) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
     }
 
     private boolean isSuperAdmin(AccountPrincipal actor) {

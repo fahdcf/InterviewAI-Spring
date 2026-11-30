@@ -16,12 +16,15 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class ApiClient {
 
     private final URI baseUrl;
     private final HttpClient httpClient;
+    private final AtomicReference<Credential> credential = new AtomicReference<>(new Credential(null));
     private final ObjectMapper objectMapper = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
@@ -37,18 +40,17 @@ public class ApiClient {
             throw new IllegalArgumentException(
                     "Enter a backend address such as http://localhost:8080.");
         }
+        if (httpClient.followRedirects() != HttpClient.Redirect.NEVER) {
+            throw new IllegalArgumentException("The backend HTTP client must disable redirects.");
+        }
         this.baseUrl = baseUrl;
         this.httpClient = httpClient;
     }
 
     public JsonNode getJson(String path) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder(baseUrl.resolve(path))
-                .timeout(Duration.ofSeconds(5))
-                .header("Accept", "application/json")
-                .GET()
-                .build();
-
-        return objectMapper.readTree(send(request));
+        Credential current = credential.get();
+        HttpRequest request = request(path, current).GET().build();
+        return objectMapper.readTree(send(request, current));
     }
 
     public <T> T readJson(String path, Class<T> responseType) throws IOException, InterruptedException {
@@ -63,12 +65,21 @@ public class ApiClient {
 
     public <T> T writeJson(String method, String path, Object body, Class<T> responseType, Duration timeout)
             throws IOException, InterruptedException {
-        HttpRequest request = writeRequest(path)
+        return writeJson(method, path, body, responseType, timeout, credential.get());
+    }
+
+    <T> T writePublicJson(String path, Object body, Class<T> responseType) throws IOException, InterruptedException {
+        return writeJson("POST", path, body, responseType, Duration.ofSeconds(5), new Credential(null));
+    }
+
+    private <T> T writeJson(String method, String path, Object body, Class<T> responseType, Duration timeout,
+            Credential current) throws IOException, InterruptedException {
+        HttpRequest request = request(path, current)
                 .timeout(timeout)
                 .header("Content-Type", "application/json")
                 .method(method, HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body)))
                 .build();
-        String response = send(request);
+        String response = send(request, current);
         if (responseType == Void.class) {
             return null;
         }
@@ -103,32 +114,65 @@ public class ApiClient {
             parts.add(bytes);
         }
         parts.add(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
-        HttpRequest request = writeRequest(path)
+        Credential current = credential.get();
+        HttpRequest request = request(path, current)
                 .timeout(Duration.ofSeconds(30))
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .POST(HttpRequest.BodyPublishers.ofByteArrays(parts))
                 .build();
-        return objectMapper.readValue(send(request), responseType);
+        return objectMapper.readValue(send(request, current), responseType);
     }
 
-    private HttpRequest.Builder writeRequest(String path) throws IOException, InterruptedException {
-        JsonNode csrf = getJson("/api/v1/auth/csrf");
-        String csrfHeader = csrf.path("headerName").asText();
-        String csrfToken = csrf.path("token").asText();
-        if (csrfHeader.isBlank() || csrfToken.isBlank()) {
-            throw new IOException("The backend did not return a request token.");
+    Credential beginLogin() {
+        Credential attempt = new Credential(null);
+        credential.set(attempt);
+        return attempt;
+    }
+
+    boolean storeToken(Credential attempt, String token) {
+        return credential.compareAndSet(attempt, new Credential(token));
+    }
+
+    void clearAuthentication() {
+        credential.set(new Credential(null));
+    }
+
+    void revokeAccessToken() throws IOException, InterruptedException {
+        Credential current = credential.getAndSet(new Credential(null));
+        if (current.token == null) {
+            return;
         }
-        return HttpRequest.newBuilder(baseUrl.resolve(path))
-                .timeout(Duration.ofSeconds(5))
-                .header("Accept", "application/json")
-                .header(csrfHeader, csrfToken);
+        try {
+            writeJson("POST", "/api/v1/auth/logout", Map.of(), Void.class, Duration.ofSeconds(5), current);
+        } catch (ApiException error) {
+            if (error.getStatus() != 401) {
+                throw error;
+            }
+        }
     }
 
-    private String send(HttpRequest request) throws IOException, InterruptedException {
+    private HttpRequest.Builder request(String path, Credential current) {
+        URI route = URI.create(path);
+        if (!path.startsWith("/") || route.isAbsolute() || route.getRawAuthority() != null) {
+            throw new IllegalArgumentException("Use a path on the configured backend.");
+        }
+        HttpRequest.Builder builder = HttpRequest.newBuilder(baseUrl.resolve(route))
+                .timeout(Duration.ofSeconds(5))
+                .header("Accept", "application/json");
+        if (current.token != null) {
+            builder.header("Authorization", "Bearer " + current.token);
+        }
+        return builder;
+    }
+
+    private String send(HttpRequest request, Credential current) throws IOException, InterruptedException {
         HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
         int status = response.statusCode();
         if (status >= 200 && status < 300) {
             return response.body();
+        }
+        if (status == 401 && current.token != null) {
+            credential.compareAndSet(current, new Credential(null));
         }
         String message = "Backend returned HTTP " + status + ".";
         if ((status >= 400 && status < 500) || status == 503) {
@@ -142,5 +186,13 @@ public class ApiClient {
             }
         }
         throw new ApiException(status, message);
+    }
+
+    static final class Credential {
+        private final String token;
+
+        private Credential(String token) {
+            this.token = token;
+        }
     }
 }

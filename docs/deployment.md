@@ -4,7 +4,7 @@ The Docker Compose stack runs one Spring Boot backend, MySQL 8.4.13 and a Caddy 
 
 ## Start on this machine
 
-Install Docker with Compose. From the repository root, copy the example settings and replace the database password in `deploy/.env`.
+Install Docker with Compose. From the repository root, copy the example settings. Set the database password and `JWT_SECRET` in `deploy/.env` before starting the stack. Generate a Base64-encoded key from at least 32 random bytes using `openssl rand -base64 32` or the PowerShell command in the README. Store a stable key outside source control. [JWT configuration](authentication.md#configuration-and-expiration)
 
 ```powershell
 Copy-Item deploy/.env.example deploy/.env
@@ -27,7 +27,7 @@ $env:JAVA_TOOL_OPTIONS = '-Djavax.net.ssl.trustStore=C:/absolute/path/local-trus
 .\mvnw.cmd -pl desktop javafx:run
 ```
 
-The packaged Windows launcher also reads these environment variables. The backend sets secure session cookies. Registration, course browsing, profile, progress and admin actions are available. Course generation, grading and explanations use the configured backend provider keys.
+The packaged Windows launcher also reads these environment variables. The desktop sends access tokens in the Authorization header over HTTPS. Registration, course browsing, profile, progress and admin actions are available. Course generation, grading and explanations use the configured backend provider keys.
 
 ## Run on your server
 
@@ -44,7 +44,7 @@ The README describes provisioning the first administrator. Live-provider accepta
 
 ## Upgrade the backend
 
-Build the new image, then recreate the backend container so it uses that image. The database volume and certificate volume stay attached to their services.
+Set the signing key and update the desktop with the backend when moving from the session-based version. Flyway applies V9 for access-token revocation. Build the new image, then recreate the backend container. The database and certificate volumes stay attached to their services.
 
 ```powershell
 docker compose --env-file deploy/.env -f deploy/compose.yaml build backend

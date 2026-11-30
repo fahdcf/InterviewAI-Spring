@@ -39,7 +39,6 @@ import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import javax.imageio.ImageIO;
-import java.net.CookieManager;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -126,10 +125,19 @@ class DesktopViewsTest {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         AtomicBoolean resumeGeneration = new AtomicBoolean();
         AtomicBoolean missingLesson = new AtomicBoolean();
+        AtomicBoolean missingLessonRequested = new AtomicBoolean();
+        AtomicBoolean credentialsExpired = new AtomicBoolean();
         server.createContext("/api/v1", exchange -> {
             try (exchange) {
                 String request = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 String path = exchange.getRequestURI().getPath();
+                boolean publicRoute = path.equals("/api/v1/health") || path.equals("/api/v1/auth/login")
+                        || path.equals("/api/v1/auth/register");
+                if (!publicRoute && (credentialsExpired.get()
+                        || !"Bearer test-access-token".equals(exchange.getRequestHeaders().getFirst("Authorization")))) {
+                    exchange.sendResponseHeaders(401, -1);
+                    return;
+                }
                 if (path.endsWith("/auth/login") && request.contains("resume")) {
                     resumeGeneration.set(true);
                 }
@@ -142,6 +150,7 @@ class DesktopViewsTest {
                 }
                 int status = missingLesson.get() && path.equals("/api/v1/chapters/2/questions") ? 404 : 200;
                 if (status == 404) {
+                    missingLessonRequested.set(true);
                     response = "{\"message\":\"The lesson is no longer available.\"}";
                 }
                 byte[] body = response.getBytes(StandardCharsets.UTF_8);
@@ -153,7 +162,7 @@ class DesktopViewsTest {
         server.start();
 
         URI baseUrl = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
-        try (HttpClient http = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
+        try (HttpClient http = HttpClient.newHttpClient();
                 ExecutorService executor = Executors.newSingleThreadExecutor()) {
             try {
                 onFx(() -> {
@@ -253,7 +262,11 @@ class DesktopViewsTest {
                 waitForText("#xpLabel", "25 XP");
                 missingLesson.set(true);
                 press("Open lesson");
+                waitFor(missingLessonRequested::get, "the unavailable lesson response");
                 waitForText("#xpLabel", "25 XP");
+                credentialsExpired.set(true);
+                press("Progress and quests");
+                waitForText("#statusLabel", "Sign in again to continue.");
             } finally {
                 onFx(() -> {
                     if (stage != null) {
@@ -541,14 +554,15 @@ class DesktopViewsTest {
     private static String responseBody(String path, String request) throws IOException {
         return switch (path) {
             case "/api/v1/health" -> "{\"status\":\"UP\"}";
-            case "/api/v1/auth/csrf" -> "{\"headerName\":\"X-CSRF-TOKEN\",\"token\":\"test\"}";
-            case "/api/v1/auth/login" -> request.contains("administrator")
+            case "/api/v1/auth/login" -> """
+                    {"accessToken":"test-access-token","tokenType":"Bearer","expiresAt":"2099-01-01T00:00:00Z","account":%s}
+                    """.formatted(request.contains("administrator")
                     ? """
                       {"id":2,"username":"Administrator","administrator":true,"roles":["SUPER_ADMIN"],"permissions":[]}
                       """
                     : """
                       {"id":1,"username":"Candidate","administrator":false,"roles":["CANDIDATE"],"permissions":[]}
-                      """;
+                      """);
             case "/api/v1/auth/logout", "/api/v1/me/onboarding", "/api/v1/course-jobs/latest",
                     "/api/v1/me/navigation" -> null;
             case "/api/v1/dashboard" -> """
