@@ -37,62 +37,62 @@ class RestartRecoveryTest {
         HttpServer fixture = ProviderFixtures.start(0);
         String origin = "http://127.0.0.1:" + fixture.getAddress().getPort();
         String username = "restart-" + UUID.randomUUID();
-        JdbcTemplate jdbc;
+        JdbcTemplate jdbcTemplate;
         int userId;
         String activeToken;
-        try (HttpClient http = HttpClient.newHttpClient()) {
+        try (HttpClient httpClient = HttpClient.newHttpClient()) {
             try (ConfigurableApplicationContext first = start(origin)) {
-                RegisterRequest registration = new RegisterRequest();
-                registration.setUsername(username);
-                registration.setPassword("synthetic-restart-password");
-                userId = first.getBean(AccountService.class).register(registration).getId();
-                var principal = first.getBean(AccountDetailsService.class).loadUserByUsername(username);
-                JwtService tokens = first.getBean(JwtService.class);
-                activeToken = tokens.issue(principal).getTokenValue();
+                RegisterRequest registerRequest = new RegisterRequest();
+                registerRequest.setUsername(username);
+                registerRequest.setPassword("synthetic-restart-password");
+                userId = first.getBean(AccountService.class).register(registerRequest).getId();
+                var initialAccountPrincipal = first.getBean(AccountDetailsService.class).loadUserByUsername(username);
+                JwtService jwtService = first.getBean(JwtService.class);
+                activeToken = jwtService.issue(initialAccountPrincipal).getTokenValue();
                 Environment configuration = first.getEnvironment();
-                jdbc = new JdbcTemplate(new DriverManagerDataSource(
+                jdbcTemplate = new JdbcTemplate(new DriverManagerDataSource(
                         configuration.getProperty("spring.datasource.url"),
                         configuration.getProperty("spring.datasource.username"),
                         configuration.getProperty("spring.datasource.password")));
             }
             // These rows represent work saved immediately before the previous process stopped.
-            long runningJob = addJob(jdbc, userId, "RUNNING");
-            long queuedJob = addJob(jdbc, userId, "QUEUED");
-            jdbc.update("INSERT INTO generated_courses (user_id, course_title, status) VALUES (?, 'Recovery', 'ACTIVE')", userId);
-            int course = jdbc.queryForObject("SELECT id FROM generated_courses WHERE user_id = ?", Integer.class, userId);
-            jdbc.update("INSERT INTO chapters (course_id, chapter_number, name) VALUES (?, 1, 'Recovery')", course);
-            int chapter = jdbc.queryForObject("SELECT id FROM chapters WHERE course_id = ?", Integer.class, course);
-            jdbc.update("""
+            long runningJob = addJob(jdbcTemplate, userId, "RUNNING");
+            long queuedJob = addJob(jdbcTemplate, userId, "QUEUED");
+            jdbcTemplate.update("INSERT INTO generated_courses (user_id, course_title, status) VALUES (?, 'Recovery', 'ACTIVE')", userId);
+            int course = jdbcTemplate.queryForObject("SELECT id FROM generated_courses WHERE user_id = ?", Integer.class, userId);
+            jdbcTemplate.update("INSERT INTO chapters (course_id, chapter_number, name) VALUES (?, 1, 'Recovery')", course);
+            int chapter = jdbcTemplate.queryForObject("SELECT id FROM chapters WHERE course_id = ?", Integer.class, course);
+            jdbcTemplate.update("""
                     INSERT INTO questions (chapter_id, question, question_type, correct_answer)
                     VALUES (?, 'A synthetic question?', 'SHORT_ANSWER', 'mostly correct')
                     """, chapter);
-            int question = jdbc.queryForObject("SELECT id FROM questions WHERE chapter_id = ?", Integer.class, chapter);
-            long runningAttempt = addAttempt(jdbc, userId, question, "RUNNING");
-            long queuedAttempt = addAttempt(jdbc, userId, question, "QUEUED");
+            int question = jdbcTemplate.queryForObject("SELECT id FROM questions WHERE chapter_id = ?", Integer.class, chapter);
+            long runningAttempt = addAttempt(jdbcTemplate, userId, question, "RUNNING");
+            long queuedAttempt = addAttempt(jdbcTemplate, userId, question, "QUEUED");
             try (ConfigurableApplicationContext restarted = start(origin)) {
-                assertEquals(200, http.send(request(restarted, "/me", activeToken).GET().build(),
+                assertEquals(200, httpClient.send(request(restarted, "/me", activeToken).GET().build(),
                         HttpResponse.BodyHandlers.discarding()).statusCode());
-                CourseJobRepository jobs = restarted.getBean(CourseJobRepository.class);
-                PracticeRepository attempts = restarted.getBean(PracticeRepository.class);
-                assertEquals("INTERRUPTED", jobs.findByUserIdAndId(userId, runningJob).orElseThrow().getStatus());
-                assertEquals("FAILED", attempts.findByUserIdAndId(userId, runningAttempt).orElseThrow().getStatus());
+                CourseJobRepository courseJobRepository = restarted.getBean(CourseJobRepository.class);
+                PracticeRepository practiceRepository = restarted.getBean(PracticeRepository.class);
+                assertEquals("INTERRUPTED", courseJobRepository.findByUserIdAndId(userId, runningJob).orElseThrow().getStatus());
+                assertEquals("FAILED", practiceRepository.findByUserIdAndId(userId, runningAttempt).orElseThrow().getStatus());
                 boolean finished = false;
                 for (int check = 0; check < 100; check++) {
-                    finished = jobs.findByUserIdAndId(userId, queuedJob).orElseThrow().getStatus().equals("SUCCEEDED")
-                            && attempts.findByUserIdAndId(userId, queuedAttempt).orElseThrow().getStatus().equals("GRADED");
+                    finished = courseJobRepository.findByUserIdAndId(userId, queuedJob).orElseThrow().getStatus().equals("SUCCEEDED")
+                            && practiceRepository.findByUserIdAndId(userId, queuedAttempt).orElseThrow().getStatus().equals("GRADED");
                     if (finished) {
                         break;
                     }
                     Thread.sleep(100);
                 }
                 assertTrue(finished, "Saved queued work did not finish after restart.");
-                assertEquals(10, attempts.findByUserIdAndId(userId, queuedAttempt).orElseThrow().getXpAwarded());
-                assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM generated_courses WHERE user_id = ?",
+                assertEquals(10, practiceRepository.findByUserIdAndId(userId, queuedAttempt).orElseThrow().getXpAwarded());
+                assertEquals(3, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM generated_courses WHERE user_id = ?",
                         Integer.class, userId));
-                assertEquals("mostly correct", attempts.findByUserIdAndId(userId, runningAttempt).orElseThrow().getAnswer());
-                var account = restarted.getBean(AccountDetailsService.class).loadUserByUsername(username);
+                assertEquals("mostly correct", practiceRepository.findByUserIdAndId(userId, runningAttempt).orElseThrow().getAnswer());
+                var restartedAccountPrincipal = restarted.getBean(AccountDetailsService.class).loadUserByUsername(username);
                 SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
-                        account, null, account.getAuthorities()));
+                        restartedAccountPrincipal, null, restartedAccountPrincipal.getAuthorities()));
                 try {
                     restarted.getBean(ProfileService.class).deleteAccount(userId, "synthetic-restart-password");
                 } finally {
@@ -117,23 +117,23 @@ class RestartRecoveryTest {
                 "--interviewai.openrouter.key=synthetic-fixture-key", "--interviewai.openrouter.url=" + providerOrigin + "/grade");
     }
 
-    private long addJob(JdbcTemplate jdbc, int userId, String status) {
+    private long addJob(JdbcTemplate jdbcTemplate, int userId, String status) {
         String request = UUID.randomUUID().toString();
-        jdbc.update("""
+        jdbcTemplate.update("""
                 INSERT INTO course_generation_jobs (user_id, request_id, status, interview_type, language, timeline, context)
                 VALUES (?, ?, ?, 'JOB', 'ENGLISH', 'LATER', 'Synthetic interview')
                 """, userId, request, status);
-        return jdbc.queryForObject("SELECT id FROM course_generation_jobs WHERE user_id = ? AND request_id = ?",
+        return jdbcTemplate.queryForObject("SELECT id FROM course_generation_jobs WHERE user_id = ? AND request_id = ?",
                 Long.class, userId, request);
     }
 
-    private long addAttempt(JdbcTemplate jdbc, int userId, int questionId, String status) {
+    private long addAttempt(JdbcTemplate jdbcTemplate, int userId, int questionId, String status) {
         String request = UUID.randomUUID().toString();
-        jdbc.update("""
+        jdbcTemplate.update("""
                 INSERT INTO practice_attempts (user_id, question_id, request_id, mode, answer, status)
                 VALUES (?, ?, ?, 'LESSON', 'mostly correct', ?)
                 """, userId, questionId, request, status);
-        return jdbc.queryForObject("SELECT id FROM practice_attempts WHERE user_id = ? AND request_id = ?",
+        return jdbcTemplate.queryForObject("SELECT id FROM practice_attempts WHERE user_id = ? AND request_id = ?",
                 Long.class, userId, request);
     }
 }

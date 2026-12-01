@@ -21,46 +21,48 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class SaveGeneratedCourses {
 
-    private final CourseRepository courses;
-    private final ChapterRepository chapters;
-    private final QuestionRepository questions;
-    private final ChoiceRepository choices;
-    private final InterviewPrepRepository pairs;
-    private final CourseJobRepository jobs;
-    private final AccountService accounts;
+    private final CourseRepository courseRepository;
+    private final ChapterRepository chapterRepository;
+    private final QuestionRepository questionRepository;
+    private final ChoiceRepository choiceRepository;
+    private final InterviewPrepRepository interviewPrepRepository;
+    private final CourseJobRepository courseJobRepository;
+    private final AccountService accountService;
 
-    public SaveGeneratedCourses(CourseRepository courses, ChapterRepository chapters, QuestionRepository questions,
-            ChoiceRepository choices, InterviewPrepRepository pairs, CourseJobRepository jobs, AccountService accounts) {
-        this.courses = courses;
-        this.chapters = chapters;
-        this.questions = questions;
-        this.choices = choices;
-        this.pairs = pairs;
-        this.jobs = jobs;
-        this.accounts = accounts;
+    public SaveGeneratedCourses(CourseRepository courseRepository, ChapterRepository chapterRepository,
+            QuestionRepository questionRepository,
+            ChoiceRepository choiceRepository, InterviewPrepRepository interviewPrepRepository,
+            CourseJobRepository courseJobRepository, AccountService accountService) {
+        this.courseRepository = courseRepository;
+        this.chapterRepository = chapterRepository;
+        this.questionRepository = questionRepository;
+        this.choiceRepository = choiceRepository;
+        this.interviewPrepRepository = interviewPrepRepository;
+        this.courseJobRepository = courseJobRepository;
+        this.accountService = accountService;
     }
 
     @Transactional
     public void save(long jobId, int userId, GeneratedCourse technical, GeneratedCourse softSkills) {
-        UserAccount account = accounts.lockActiveAccount(userId);
+        UserAccount account = accountService.lockActiveAccount(userId);
         int technicalId = insert(userId, technical);
         int softSkillsId = insert(userId, softSkills);
-        pairs.save(new InterviewPrep(userId, technicalId, softSkillsId));
+        interviewPrepRepository.save(new InterviewPrep(userId, technicalId, softSkillsId));
         account.saveLocation(technicalId, null);
-        if (jobs.succeed(jobId, technicalId, softSkillsId) != 1) {
+        if (courseJobRepository.succeed(jobId, technicalId, softSkillsId) != 1) {
             throw new IllegalStateException("The generation job is no longer running.");
         }
     }
 
     private int insert(int userId, GeneratedCourse generated) {
-        Course course = courses.save(new Course(userId, generated.getTitle(), "ACTIVE"));
+        Course course = courseRepository.save(new Course(userId, generated.getTitle(), "ACTIVE"));
         for (GeneratedChapter part : generated.getChapters()) {
-            Chapter chapter = chapters.save(new Chapter(course, part.getNumber(), part.getName(), part.getDescription()));
+            Chapter chapter = chapterRepository.save(new Chapter(course, part.getNumber(), part.getName(), part.getDescription()));
             for (GeneratedQuestion item : part.getQuestions()) {
-                Question question = questions.save(new Question(chapter, item.getText(), item.getType(),
+                Question question = questionRepository.save(new Question(chapter, item.getText(), item.getType(),
                         item.getAnswer(), item.getExplanation()));
                 for (String choice : item.getChoices()) {
-                    choices.save(new Choice(question, choice));
+                    choiceRepository.save(new Choice(question, choice));
                 }
             }
         }

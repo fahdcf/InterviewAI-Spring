@@ -16,7 +16,7 @@ import java.util.concurrent.Executor;
 public class RegisterController extends ScreenController {
 
     private final AuthApi authApi;
-    private final DesktopNavigator navigator;
+    private final DesktopNavigator desktopNavigator;
     private final Executor executor;
 
     @FXML private VBox form;
@@ -25,9 +25,9 @@ public class RegisterController extends ScreenController {
     @FXML private PasswordField passwordField;
     @FXML private Label statusLabel;
 
-    public RegisterController(AuthApi authApi, DesktopNavigator navigator, Executor executor) {
+    public RegisterController(AuthApi authApi, DesktopNavigator desktopNavigator, Executor executor) {
         this.authApi = authApi;
-        this.navigator = navigator;
+        this.desktopNavigator = desktopNavigator;
         this.executor = executor;
     }
 
@@ -51,7 +51,7 @@ public class RegisterController extends ScreenController {
                 return null;
             }
         };
-        task.setOnSucceeded(event -> navigator.showLogin("Account created. Sign in to continue."));
+        task.setOnSucceeded(event -> desktopNavigator.showLogin("Account created. Sign in to continue."));
         task.setOnFailed(event -> {
             form.setDisable(false);
             if (task.getException() instanceof ApiException error) {
@@ -65,6 +65,6 @@ public class RegisterController extends ScreenController {
 
     @FXML
     private void onBack() {
-        navigator.showLogin("");
+        desktopNavigator.showLogin("");
     }
 }

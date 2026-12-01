@@ -38,9 +38,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @DirtiesContext
 class ProviderAcceptanceTest {
 
-    @Autowired private CourseGenerator courses;
-    @Autowired private OpenRouterGradingClient grading;
-    @Autowired private CvTextExtractor cvExtractor;
+    @Autowired private CourseGenerator courseGenerator;
+    @Autowired private OpenRouterGradingClient openRouterGradingClient;
+    @Autowired private CvTextExtractor cvTextExtractor;
     @Value("${interviewai.gemini.url}") private URI geminiUrl;
     @Value("${interviewai.openrouter.model}") private String gradingModel;
 
@@ -48,15 +48,15 @@ class ProviderAcceptanceTest {
     @Timeout(value = 20, unit = TimeUnit.MINUTES)
     void geminiGeneratesBothCoursesFromSyntheticCvText() throws Exception {
         String resume = "Synthetic candidate: Java programmer with experience in REST and SQL.";
-        String cvText = cvExtractor.extract(syntheticPdf(resume));
+        String cvText = cvTextExtractor.extract(syntheticPdf(resume));
         assertEquals(resume, cvText);
-        CourseInput input = new CourseInput("JOB", "ENGLISH", "LATER", "Junior Java developer",
+        CourseInput courseInput = new CourseInput("JOB", "ENGLISH", "LATER", "Junior Java developer",
                 "Practice explaining work on a small Spring Boot application.", cvText);
         Instant start = Instant.now();
         String path = geminiUrl.getPath();
         System.out.println("Gemini endpoint path: " + path);
-        GeneratedCourse technical = courses.generate(input, true, step -> {});
-        GeneratedCourse softSkills = courses.generate(input, false, step -> {});
+        GeneratedCourse technical = courseGenerator.generate(courseInput, true, step -> {});
+        GeneratedCourse softSkills = courseGenerator.generate(courseInput, false, step -> {});
         assertCompleteCourse(technical);
         assertCompleteCourse(softSkills);
         System.out.println("Gemini accepted both courses after " + Duration.between(start, Instant.now()).toSeconds()
@@ -71,10 +71,10 @@ class ProviderAcceptanceTest {
         String answer = "The requested resource was not found.";
         System.out.println("OpenRouter model: " + gradingModel);
         Instant start = Instant.now();
-        AnswerGrade grade = grading.grade(question, expectedAnswer, answer);
-        assertTrue(grade.score() >= 0 && grade.score() <= 100);
-        assertFalse(grade.explanation().isBlank());
-        assertFalse(grading.explain(question, expectedAnswer, answer).isBlank());
+        AnswerGrade answerGrade = openRouterGradingClient.grade(question, expectedAnswer, answer);
+        assertTrue(answerGrade.score() >= 0 && answerGrade.score() <= 100);
+        assertFalse(answerGrade.explanation().isBlank());
+        assertFalse(openRouterGradingClient.explain(question, expectedAnswer, answer).isBlank());
         System.out.println("OpenRouter returned a score and explanation after "
                 + Duration.between(start, Instant.now()).toSeconds() + " seconds.");
     }

@@ -21,30 +21,31 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/me")
 public class ProfileController {
 
-    private final ProfileService profile;
+    private final ProfileService profileService;
 
-    public ProfileController(ProfileService profile) {
-        this.profile = profile;
+    public ProfileController(ProfileService profileService) {
+        this.profileService = profileService;
     }
 
     @PatchMapping
-    public AccountResponse rename(@AuthenticationPrincipal AccountPrincipal account,
-            @Valid @RequestBody RenameRequest request) {
-        return profile.rename(account.getUserId(), request.username());
+    public AccountResponse rename(@AuthenticationPrincipal AccountPrincipal accountPrincipal,
+            @Valid @RequestBody RenameRequest renameRequest) {
+        return profileService.rename(accountPrincipal.getUserId(), renameRequest.username());
     }
 
     @PutMapping("/password")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void changePassword(@AuthenticationPrincipal AccountPrincipal account,
-            @Valid @RequestBody PasswordRequest request) {
-        profile.changePassword(account.getUserId(), request.currentPassword(), request.newPassword());
+    public void changePassword(@AuthenticationPrincipal AccountPrincipal accountPrincipal,
+            @Valid @RequestBody PasswordRequest passwordRequest) {
+        profileService.changePassword(accountPrincipal.getUserId(), passwordRequest.currentPassword(),
+                passwordRequest.newPassword());
     }
 
     @PostMapping("/account-deletion")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@AuthenticationPrincipal AccountPrincipal account,
-            @Valid @RequestBody DeleteRequest request) {
-        profile.deleteAccount(account.getUserId(), request.password());
+    public void delete(@AuthenticationPrincipal AccountPrincipal accountPrincipal,
+            @Valid @RequestBody DeleteRequest deleteRequest) {
+        profileService.deleteAccount(accountPrincipal.getUserId(), deleteRequest.password());
     }
 
     public record RenameRequest(@NotBlank @Size(max = 100) @Pattern(regexp = "[^@]+") String username) {

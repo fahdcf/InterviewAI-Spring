@@ -28,29 +28,31 @@ import java.util.List;
 @PreAuthorize("isAuthenticated() and principal.userId == #userId")
 public class QuestService {
 
-    private final QuestRepository quests;
-    private final QuestionRepository questions;
-    private final ChapterRepository chapters;
-    private final CourseRepository courses;
-    private final ProgressRepository xp;
-    private final AccountService accounts;
+    private final QuestRepository questRepository;
+    private final QuestionRepository questionRepository;
+    private final ChapterRepository chapterRepository;
+    private final CourseRepository courseRepository;
+    private final ProgressRepository progressRepository;
+    private final AccountService accountService;
     private final Clock clock;
 
-    public QuestService(QuestRepository quests, QuestionRepository questions, ChapterRepository chapters,
-            CourseRepository courses, ProgressRepository xp, AccountService accounts, Clock clock) {
-        this.quests = quests;
-        this.questions = questions;
-        this.chapters = chapters;
-        this.courses = courses;
-        this.xp = xp;
-        this.accounts = accounts;
+    public QuestService(QuestRepository questRepository, QuestionRepository questionRepository,
+            ChapterRepository chapterRepository,
+            CourseRepository courseRepository, ProgressRepository progressRepository,
+            AccountService accountService, Clock clock) {
+        this.questRepository = questRepository;
+        this.questionRepository = questionRepository;
+        this.chapterRepository = chapterRepository;
+        this.courseRepository = courseRepository;
+        this.progressRepository = progressRepository;
+        this.accountService = accountService;
         this.clock = clock;
     }
 
     @Transactional(readOnly = true)
     public List<QuestResponse> list(int userId) {
         LocalDate today = LocalDate.now(clock);
-        UserAccount user = accounts.findActiveAccount(userId);
+        UserAccount user = accountService.findActiveAccount(userId);
         return List.of(daily(user, today), monthly(user, today));
     }
 
@@ -59,8 +61,8 @@ public class QuestService {
         if (!"daily".equals(type) && !"monthly".equals(type)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Quest unavailable.");
         }
-        UserAccount user = accounts.lockActiveAccount(userId);
-        QuestClaimRecord previous = quests.findByUserIdAndRequestId(userId, requestId).orElse(null);
+        UserAccount user = accountService.lockActiveAccount(userId);
+        QuestClaimRecord previous = questRepository.findByUserIdAndRequestId(userId, requestId).orElse(null);
         if (previous != null) {
             if (!previous.getType().equals(type)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "This request ID belongs to another quest.");
@@ -69,11 +71,11 @@ public class QuestService {
         }
         LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
         LocalDate today = LocalDate.now(clock);
-        QuestResponse quest = "daily".equals(type) ? daily(user, today) : monthly(user, today);
-        if (!quest.available()) {
+        QuestResponse questResponse = "daily".equals(type) ? daily(user, today) : monthly(user, today);
+        if (!questResponse.available()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This reward is not ready to claim.");
         }
-        List<Course> available = courses.findAvailableCourses(userId);
+        List<Course> available = courseRepository.findAvailableCourses(userId);
         if (available.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "You need an active course to receive XP.");
         }
@@ -82,9 +84,9 @@ public class QuestService {
         } else {
             user.claimMonthlyQuest(today);
         }
-        xp.save(new ProgressEvent(userId, available.getFirst().getId(), quest.reward()));
-        quests.save(new QuestClaimRecord(userId, requestId, type, quest.reward()));
-        return new QuestClaim(type, quest.reward());
+        progressRepository.save(new ProgressEvent(userId, available.getFirst().getId(), questResponse.reward()));
+        questRepository.save(new QuestClaimRecord(userId, requestId, type, questResponse.reward()));
+        return new QuestClaim(type, questResponse.reward());
     }
 
     private QuestResponse daily(UserAccount user, LocalDate today) {
@@ -93,7 +95,7 @@ public class QuestService {
         if (lastReset != null && lastReset.isAfter(start)) {
             start = lastReset;
         }
-        int answered = questions.countUpdatedSince(
+        int answered = questionRepository.countUpdatedSince(
                 user.getId(), List.of("COMPLETED", "INCORRECT", "IN_PROGRESS"), start);
         return new QuestResponse("daily", answered, 20, 900, false, answered >= 20,
                 today.plusDays(1).atStartOfDay(clock.getZone()).toOffsetDateTime().toString());
@@ -103,7 +105,7 @@ public class QuestService {
         YearMonth month = YearMonth.from(today);
         LocalDate claimedDate = user.getLastMonthlyQuestClaim();
         boolean claimed = claimedDate != null && month.equals(YearMonth.from(claimedDate));
-        int completed = chapters.countCompletedSince(user.getId(), utcStart(month.atDay(1)));
+        int completed = chapterRepository.countCompletedSince(user.getId(), utcStart(month.atDay(1)));
         return new QuestResponse("monthly", completed, 12, 30000, claimed, !claimed && completed >= 12,
                 month.plusMonths(1).atDay(1).atStartOfDay(clock.getZone()).toOffsetDateTime().toString());
     }

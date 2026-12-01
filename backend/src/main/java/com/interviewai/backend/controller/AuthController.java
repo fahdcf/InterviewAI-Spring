@@ -26,36 +26,37 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1")
 public class AuthController {
 
-    private final AccountService accounts;
+    private final AccountService accountService;
     private final AuthenticationManager authenticationManager;
-    private final JwtService tokens;
+    private final JwtService jwtService;
 
-    public AuthController(AccountService accounts, AuthenticationManager authenticationManager, JwtService tokens) {
-        this.accounts = accounts;
+    public AuthController(AccountService accountService,
+            AuthenticationManager authenticationManager, JwtService jwtService) {
+        this.accountService = accountService;
         this.authenticationManager = authenticationManager;
-        this.tokens = tokens;
+        this.jwtService = jwtService;
     }
 
     @PostMapping("/auth/register")
     @ResponseStatus(HttpStatus.CREATED)
-    public AccountResponse register(@Valid @RequestBody RegisterRequest request) {
-        return accounts.register(request);
+    public AccountResponse register(@Valid @RequestBody RegisterRequest registerRequest) {
+        return accountService.register(registerRequest);
     }
 
     @PostMapping("/auth/login")
-    public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest login) {
+    public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest loginRequest) {
         var authentication = authenticationManager.authenticate(UsernamePasswordAuthenticationToken.unauthenticated(
-                login.getIdentifier().strip(), login.getPassword()));
-        AccountPrincipal principal = (AccountPrincipal) authentication.getPrincipal();
-        accounts.upgradeLegacyPassword(principal.getUserId(), login.getPassword());
-        AccountResponse account = accounts.getActiveAccount(principal.getUserId());
-        Jwt jwt = tokens.issue(principal);
+                loginRequest.getIdentifier().strip(), loginRequest.getPassword()));
+        AccountPrincipal accountPrincipal = (AccountPrincipal) authentication.getPrincipal();
+        accountService.upgradeLegacyPassword(accountPrincipal.getUserId(), loginRequest.getPassword());
+        AccountResponse accountResponse = accountService.getActiveAccount(accountPrincipal.getUserId());
+        Jwt jwt = jwtService.issue(accountPrincipal);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(new LoginResponse(jwt.getTokenValue(), "Bearer", jwt.getExpiresAt(), account));
+                .body(new LoginResponse(jwt.getTokenValue(), "Bearer", jwt.getExpiresAt(), accountResponse));
     }
 
     @GetMapping("/me")
-    public AccountResponse currentAccount(@AuthenticationPrincipal AccountPrincipal principal) {
-        return accounts.getActiveAccount(principal.getUserId());
+    public AccountResponse currentAccount(@AuthenticationPrincipal AccountPrincipal accountPrincipal) {
+        return accountService.getActiveAccount(accountPrincipal.getUserId());
     }
 }

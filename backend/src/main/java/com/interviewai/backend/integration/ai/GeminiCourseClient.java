@@ -16,17 +16,17 @@ import java.util.Map;
 @Component
 public class GeminiCourseClient {
 
-    private final ObjectMapper json;
+    private final ObjectMapper objectMapper;
     private final URI endpoint;
     private final String apiKey;
-    private final ProviderHttpClient http;
+    private final ProviderHttpClient providerHttpClient;
 
-    public GeminiCourseClient(ObjectMapper json, @Value("${interviewai.gemini.url}") URI endpoint,
-            @Value("${interviewai.gemini.key}") String apiKey, ProviderHttpClient http) {
-        this.json = json;
+    public GeminiCourseClient(ObjectMapper objectMapper, @Value("${interviewai.gemini.url}") URI endpoint,
+            @Value("${interviewai.gemini.key}") String apiKey, ProviderHttpClient providerHttpClient) {
+        this.objectMapper = objectMapper;
         this.endpoint = endpoint;
         this.apiKey = apiKey;
-        this.http = http;
+        this.providerHttpClient = providerHttpClient;
     }
 
     public JsonNode generate(String prompt) throws InterruptedException {
@@ -34,14 +34,14 @@ public class GeminiCourseClient {
             throw new CourseGenerationException("Set GEMINI_API_KEY on the backend to generate courses.");
         }
         try {
-            String body = json.writeValueAsString(Map.of(
+            String body = objectMapper.writeValueAsString(Map.of(
                     "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt)))),
                     "generationConfig", Map.of("responseMimeType", "application/json")));
             HttpRequest request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(90))
                     .header("Content-Type", "application/json")
                     .header("x-goog-api-key", apiKey)
                     .POST(HttpRequest.BodyPublishers.ofString(body)).build();
-            HttpResponse<String> response = http.send(request);
+            HttpResponse<String> response = providerHttpClient.send(request);
             int status = response.statusCode();
             if (status == 429) {
                 throw new CourseGenerationException("The course provider is rate limited. Try again later.");
@@ -49,7 +49,7 @@ public class GeminiCourseClient {
             if (status != 200) {
                 throw new CourseGenerationException("The course provider returned HTTP " + status + ".");
             }
-            return readContent(json.readTree(response.body()));
+            return readContent(objectMapper.readTree(response.body()));
         } catch (IOException error) {
             throw new CourseGenerationException("The course provider did not return readable content.");
         }
@@ -73,7 +73,7 @@ public class GeminiCourseClient {
         if (content.startsWith("```") && content.endsWith("```") && content.indexOf('\n') >= 0) {
             content = content.substring(content.indexOf('\n') + 1, content.length() - 3).strip();
         }
-        JsonNode result = json.readTree(content);
+        JsonNode result = objectMapper.readTree(content);
         if (result == null || !result.isObject()) {
             throw new CourseGenerationException("The course provider returned an empty or invalid answer.");
         }

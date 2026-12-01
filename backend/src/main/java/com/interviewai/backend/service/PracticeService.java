@@ -33,118 +33,121 @@ public class PracticeService {
 
     private static final int XP_PER_CORRECT_ANSWER = 10;
     private static final List<String> ANSWERED = List.of("COMPLETED", "INCORRECT");
-    private final PracticeRepository practice;
-    private final QuestionRepository questions;
-    private final ChapterRepository chapters;
-    private final ChoiceRepository choices;
-    private final ProgressRepository progress;
-    private final CourseRepository courses;
-    private final AccountService accounts;
-    private final OpenRouterGradingClient grading;
+    private final PracticeRepository practiceRepository;
+    private final QuestionRepository questionRepository;
+    private final ChapterRepository chapterRepository;
+    private final ChoiceRepository choiceRepository;
+    private final ProgressRepository progressRepository;
+    private final CourseRepository courseRepository;
+    private final AccountService accountService;
+    private final OpenRouterGradingClient openRouterGradingClient;
 
-    public PracticeService(PracticeRepository practice, CourseRepository courses, AccountService accounts,
-            OpenRouterGradingClient grading, QuestionRepository questions, ChapterRepository chapters,
-            ChoiceRepository choices, ProgressRepository progress) {
-        this.practice = practice;
-        this.courses = courses;
-        this.accounts = accounts;
-        this.grading = grading;
-        this.questions = questions;
-        this.chapters = chapters;
-        this.choices = choices;
-        this.progress = progress;
+    public PracticeService(PracticeRepository practiceRepository, CourseRepository courseRepository,
+            AccountService accountService,
+            OpenRouterGradingClient openRouterGradingClient, QuestionRepository questionRepository,
+            ChapterRepository chapterRepository,
+            ChoiceRepository choiceRepository, ProgressRepository progressRepository) {
+        this.practiceRepository = practiceRepository;
+        this.courseRepository = courseRepository;
+        this.accountService = accountService;
+        this.openRouterGradingClient = openRouterGradingClient;
+        this.questionRepository = questionRepository;
+        this.chapterRepository = chapterRepository;
+        this.choiceRepository = choiceRepository;
+        this.progressRepository = progressRepository;
     }
 
     @Transactional(readOnly = true)
     @PreAuthorize("isAuthenticated() and principal.userId == #userId")
     public List<PracticeQuestionResponse> questions(int userId, int chapterId, boolean review) {
-        if (!chapters.ownsChapter(userId, chapterId)) {
+        if (!chapterRepository.ownsChapter(userId, chapterId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter unavailable.");
         }
-        return responses(userId, questions.listQuestions(userId, chapterId, review));
+        return responses(userId, questionRepository.listQuestions(userId, chapterId, review));
     }
 
     @Transactional(readOnly = true)
     @PreAuthorize("isAuthenticated() and principal.userId == #userId")
     public List<PracticeQuestionResponse> courseReview(int userId, int courseId) {
-        if (courses.findAvailableCourse(userId, courseId).isEmpty()) {
+        if (courseRepository.findAvailableCourse(userId, courseId).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Course unavailable.");
         }
-        return responses(userId, questions.listCourseReview(userId, courseId));
+        return responses(userId, questionRepository.listCourseReview(userId, courseId));
     }
 
     @Transactional
     @PreAuthorize("isAuthenticated() and principal.userId == #userId")
-    public AttemptResponse submit(int userId, int questionId, AttemptRequest request) {
-        accounts.lockActiveAccount(userId);
+    public AttemptResponse submit(int userId, int questionId, AttemptRequest attemptRequest) {
+        accountService.lockActiveAccount(userId);
         Question question = findQuestion(userId, questionId);
-        String answer = request.getAnswer() == null ? null : request.getAnswer().strip();
-        if (request.isSkip()) {
+        String answer = attemptRequest.getAnswer() == null ? null : attemptRequest.getAnswer().strip();
+        if (attemptRequest.isSkip()) {
             answer = null;
         } else if (answer == null || answer.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter or select an answer.");
         }
 
-        String requestId = request.getRequestId().toString();
-        AnswerAttempt previous = practice.findByUserIdAndRequestId(userId, requestId).orElse(null);
+        String requestId = attemptRequest.getRequestId().toString();
+        AnswerAttempt previous = practiceRepository.findByUserIdAndRequestId(userId, requestId).orElse(null);
         if (previous != null) {
-            if (previous.getQuestionId() != questionId || !previous.getMode().equals(request.getMode())
+            if (previous.getQuestionId() != questionId || !previous.getMode().equals(attemptRequest.getMode())
                     || !Objects.equals(previous.getAnswer(), answer)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "This request ID belongs to another answer.");
             }
             return toResponse(previous);
         }
-        if (practice.countByUserIdAndStatusIn(userId, List.of("QUEUED", "RUNNING")) >= 10) {
+        if (practiceRepository.countByUserIdAndStatusIn(userId, List.of("QUEUED", "RUNNING")) >= 10) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Wait for your pending answers before submitting more.");
         }
-        if ("REVIEW".equals(request.getMode()) && !"INCORRECT".equals(question.getStatus())) {
+        if ("REVIEW".equals(attemptRequest.getMode()) && !"INCORRECT".equals(question.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This question is no longer in review.");
         }
         if (question.getCorrectAnswer() == null || question.getCorrectAnswer().isBlank()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "An expected answer is missing for this question.");
         }
 
-        boolean local = request.isSkip() || "MULTIPLE_CHOICE".equals(question.getType());
-        if (!request.isSkip() && local && !isChoice(questionId, answer)) {
+        boolean local = attemptRequest.isSkip() || "MULTIPLE_CHOICE".equals(question.getType());
+        if (!attemptRequest.isSkip() && local && !isChoice(questionId, answer)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose one of the answer options.");
         }
-        AnswerAttempt attempt = practice.save(new AnswerAttempt(userId, questionId, requestId, request.getMode(), answer,
+        AnswerAttempt attempt = practiceRepository.save(new AnswerAttempt(userId, questionId, requestId,
+                attemptRequest.getMode(), answer,
                 local ? "RUNNING" : "QUEUED"));
         if (local) {
             boolean correct = answer != null && answer.equalsIgnoreCase(question.getCorrectAnswer().strip());
             String explanation = question.getExplanation() == null ? "" : "\n" + question.getExplanation();
-            AnswerGrade grade = new AnswerGrade(correct ? 100 : 0, null, null,
+            AnswerGrade answerGrade = new AnswerGrade(correct ? 100 : 0, null, null,
                     "Expected answer: " + question.getCorrectAnswer() + explanation);
-            saveGrade(attempt, question, grade);
-            attempt = practice.findById(attempt.getId()).orElseThrow();
+            saveGrade(attempt, question, answerGrade);
+            attempt = practiceRepository.findById(attempt.getId()).orElseThrow();
         }
         return toResponse(attempt);
     }
 
     @Transactional
-    void completeGrading(AnswerAttempt attempt, AnswerGrade grade) {
-        accounts.lockActiveAccount(attempt.getUserId());
+    void completeGrading(AnswerAttempt attempt, AnswerGrade answerGrade) {
+        accountService.lockActiveAccount(attempt.getUserId());
         Question current = findQuestion(attempt.getUserId(), attempt.getQuestionId());
-        saveGrade(attempt, current, grade);
+        saveGrade(attempt, current, answerGrade);
     }
 
     @PreAuthorize("isAuthenticated() and principal.userId == #userId")
     public AttemptResponse attempt(int userId, long id) {
-        AnswerAttempt attempt = practice.findByUserIdAndId(userId, id)
+        AnswerAttempt attempt = practiceRepository.findByUserIdAndId(userId, id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Answer unavailable."));
         findQuestion(userId, attempt.getQuestionId());
         return toResponse(attempt);
     }
 
     Question findQuestion(int userId, int questionId) {
-        return questions.findQuestion(userId, questionId)
+        return questionRepository.findQuestion(userId, questionId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Question unavailable."));
     }
 
     @PreAuthorize("isAuthenticated() and principal.userId == #userId")
     public String explain(int userId, int questionId, long attemptId) {
         Question question = findQuestion(userId, questionId);
-        AnswerAttempt attempt = practice.findByUserIdAndId(userId, attemptId)
+        AnswerAttempt attempt = practiceRepository.findByUserIdAndId(userId, attemptId)
                 .filter(saved -> saved.getQuestionId() == questionId && "GRADED".equals(saved.getStatus())
                         && saved.getAnswer() != null)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Graded answer unavailable."));
@@ -153,7 +156,7 @@ public class PracticeService {
             return attempt.getExplanation();
         }
         try {
-            return grading.explain(question.getText(), question.getCorrectAnswer(), attempt.getAnswer());
+            return openRouterGradingClient.explain(question.getText(), question.getCorrectAnswer(), attempt.getAnswer());
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Explanation interrupted. Try again.");
@@ -164,7 +167,7 @@ public class PracticeService {
     }
 
     private boolean isChoice(int questionId, String answer) {
-        return choices.findByQuestionIdAndTextIsNotNullOrderByIdAsc(questionId).stream()
+        return choiceRepository.findByQuestionIdAndTextIsNotNullOrderByIdAsc(questionId).stream()
                 .map(Choice::getText).anyMatch(answer::equals);
     }
 
@@ -173,23 +176,24 @@ public class PracticeService {
                 attempt.getImprovements(), attempt.getExplanation(), attempt.getXpAwarded(), attempt.getMode(), attempt.getAnswer());
     }
 
-    private void saveGrade(AnswerAttempt attempt, Question question, AnswerGrade grade) {
+    private void saveGrade(AnswerAttempt attempt, Question question, AnswerGrade answerGrade) {
         int chapterId = question.getChapter().getId();
         int courseId = question.getChapter().getCourse().getId();
         int xp = 0;
-        if (grade.passed() && !"COMPLETED".equals(question.getStatus()) && "LESSON".equals(attempt.getMode())) {
+        if (answerGrade.passed() && !"COMPLETED".equals(question.getStatus()) && "LESSON".equals(attempt.getMode())) {
             xp = XP_PER_CORRECT_ANSWER;
-            progress.save(new ProgressEvent(attempt.getUserId(), courseId, xp));
+            progressRepository.save(new ProgressEvent(attempt.getUserId(), courseId, xp));
         }
-        questions.updateStatus(question.getId(), grade.passed() ? "COMPLETED" : "INCORRECT");
-        if (questions.countByChapterIdAndStatusNotIn(chapterId, ANSWERED) == 0) {
-            chapters.completeChapter(chapterId);
+        questionRepository.updateStatus(question.getId(), answerGrade.passed() ? "COMPLETED" : "INCORRECT");
+        if (questionRepository.countByChapterIdAndStatusNotIn(chapterId, ANSWERED) == 0) {
+            chapterRepository.completeChapter(chapterId);
         } else {
-            chapters.startChapter(chapterId);
+            chapterRepository.startChapter(chapterId);
         }
-        courses.completeIfReady(courseId);
-        if (practice.complete(attempt.getId(), grade.score(), grade.strengths(), grade.improvements(),
-                grade.explanation(), xp) != 1) {
+        courseRepository.completeIfReady(courseId);
+        if (practiceRepository.complete(attempt.getId(), answerGrade.score(), answerGrade.strengths(),
+                answerGrade.improvements(),
+                answerGrade.explanation(), xp) != 1) {
             throw new IllegalStateException("The answer attempt is no longer running.");
         }
     }
@@ -200,20 +204,21 @@ public class PracticeService {
         }
         int courseId = questions.getFirst().getChapter().getCourse().getId();
         Map<Integer, List<String>> choicesByQuestion = new HashMap<>();
-        for (ChoiceRepository.QuestionChoice choice : choices.findCourseChoices(courseId)) {
+        for (ChoiceRepository.QuestionChoice choice : choiceRepository.findCourseChoices(courseId)) {
             choicesByQuestion.computeIfAbsent(choice.getQuestionId(), id -> new ArrayList<>()).add(choice.getText());
         }
         Map<Integer, AnswerAttempt> attempts = new HashMap<>();
-        for (AnswerAttempt attempt : practice.latestAttempts(userId, courseId)) {
+        for (AnswerAttempt attempt : practiceRepository.latestAttempts(userId, courseId)) {
             attempts.put(attempt.getQuestionId(), attempt);
         }
-        List<PracticeQuestionResponse> responses = new ArrayList<>();
+        List<PracticeQuestionResponse> practiceQuestionResponses = new ArrayList<>();
         for (Question question : questions) {
             AnswerAttempt saved = attempts.get(question.getId());
-            responses.add(new PracticeQuestionResponse(question.getId(), question.getChapter().getId(), question.getText(),
+            practiceQuestionResponses.add(new PracticeQuestionResponse(question.getId(),
+            question.getChapter().getId(), question.getText(),
                     question.getType(), question.getStatus(), choicesByQuestion.getOrDefault(question.getId(), List.of()),
                     saved == null ? null : toResponse(saved)));
         }
-        return responses;
+        return practiceQuestionResponses;
     }
 }

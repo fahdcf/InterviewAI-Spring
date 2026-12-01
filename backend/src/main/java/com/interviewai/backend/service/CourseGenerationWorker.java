@@ -16,49 +16,50 @@ import org.springframework.stereotype.Service;
 public class CourseGenerationWorker {
 
     private static final Logger LOG = LoggerFactory.getLogger(CourseGenerationWorker.class);
-    private final CourseJobRepository jobs;
-    private final CourseGenerator generator;
-    private final SaveGeneratedCourses saver;
+    private final CourseJobRepository courseJobRepository;
+    private final CourseGenerator courseGenerator;
+    private final SaveGeneratedCourses saveGeneratedCourses;
 
-    public CourseGenerationWorker(CourseJobRepository jobs, CourseGenerator generator, SaveGeneratedCourses saver) {
-        this.jobs = jobs;
-        this.generator = generator;
-        this.saver = saver;
+    public CourseGenerationWorker(CourseJobRepository courseJobRepository, CourseGenerator courseGenerator,
+            SaveGeneratedCourses saveGeneratedCourses) {
+        this.courseJobRepository = courseJobRepository;
+        this.courseGenerator = courseGenerator;
+        this.saveGeneratedCourses = saveGeneratedCourses;
     }
 
     @PostConstruct
     void recover() {
-        jobs.recoverInterruptedJobs();
+        courseJobRepository.recoverInterruptedJobs();
     }
 
     @Scheduled(fixedDelay = 1000)
     public void processNextJob() {
-        jobs.findFirstByStatusOrderByIdAsc("QUEUED").ifPresent(this::generate);
+        courseJobRepository.findFirstByStatusOrderByIdAsc("QUEUED").ifPresent(this::generate);
     }
 
     private void generate(GenerationJob queued) {
         long id = queued.getId();
-        if (jobs.start(id) != 1) {
+        if (courseJobRepository.start(id) != 1) {
             return;
         }
         try {
-            GenerationJob job = jobs.findById(id).orElseThrow();
-            CourseInput input = new CourseInput(job.getInterviewType(), job.getLanguage(), job.getTimeline(),
+            GenerationJob job = courseJobRepository.findById(id).orElseThrow();
+            CourseInput courseInput = new CourseInput(job.getInterviewType(), job.getLanguage(), job.getTimeline(),
                     job.getContext(), job.getDescription(), job.getCvText());
-            GeneratedCourse technical = generator.generate(input, true, step ->
-                    jobs.saveProgress(id, step * 6, "Generating the technical course…"));
-            GeneratedCourse softSkills = generator.generate(input, false, step ->
-                    jobs.saveProgress(id, 45 + step * 6, "Generating the soft-skills course…"));
-            jobs.saveProgress(id, 95, "Saving both courses…");
-            saver.save(id, job.getUserId(), technical, softSkills);
+            GeneratedCourse technical = courseGenerator.generate(courseInput, true, step ->
+                    courseJobRepository.saveProgress(id, step * 6, "Generating the technical course…"));
+            GeneratedCourse softSkills = courseGenerator.generate(courseInput, false, step ->
+                    courseJobRepository.saveProgress(id, 45 + step * 6, "Generating the soft-skills course…"));
+            courseJobRepository.saveProgress(id, 95, "Saving both courses…");
+            saveGeneratedCourses.save(id, job.getUserId(), technical, softSkills);
         } catch (CourseGenerationException error) {
-            jobs.stop(id, "FAILED", error.getMessage());
+            courseJobRepository.stop(id, "FAILED", error.getMessage());
         } catch (InterruptedException error) {
-            jobs.stop(id, "INTERRUPTED", "Generation was interrupted. You can retry.");
+            courseJobRepository.stop(id, "INTERRUPTED", "Generation was interrupted. You can retry.");
             Thread.currentThread().interrupt();
         } catch (RuntimeException error) {
             LOG.error("Saving or generating course job {} failed ({})", id, error.getClass().getSimpleName());
-            jobs.stop(id, "FAILED", "Could not finish generation. You can retry.");
+            courseJobRepository.stop(id, "FAILED", "Could not finish generation. You can retry.");
         }
     }
 }

@@ -23,50 +23,51 @@ import java.util.Map;
 @RequestMapping("/api/v1")
 public class PracticeController {
 
-    private final PracticeService practice;
+    private final PracticeService practiceService;
 
-    public PracticeController(PracticeService practice) {
-        this.practice = practice;
+    public PracticeController(PracticeService practiceService) {
+        this.practiceService = practiceService;
     }
 
     @GetMapping("/chapters/{id}/questions")
-    public List<PracticeQuestionResponse> lesson(@AuthenticationPrincipal AccountPrincipal account, @PathVariable int id) {
-        return practice.questions(account.getUserId(), id, false);
+    public List<PracticeQuestionResponse> lesson(@AuthenticationPrincipal AccountPrincipal accountPrincipal,
+            @PathVariable int id) {
+        return practiceService.questions(accountPrincipal.getUserId(), id, false);
     }
 
     @GetMapping("/chapters/{id}/review")
-    public List<PracticeQuestionResponse> chapterReview(@AuthenticationPrincipal AccountPrincipal account,
+    public List<PracticeQuestionResponse> chapterReview(@AuthenticationPrincipal AccountPrincipal accountPrincipal,
             @PathVariable int id) {
-        return practice.questions(account.getUserId(), id, true);
+        return practiceService.questions(accountPrincipal.getUserId(), id, true);
     }
 
     @GetMapping("/courses/{id}/review")
-    public List<PracticeQuestionResponse> courseReview(@AuthenticationPrincipal AccountPrincipal account,
+    public List<PracticeQuestionResponse> courseReview(@AuthenticationPrincipal AccountPrincipal accountPrincipal,
             @PathVariable int id) {
-        return practice.courseReview(account.getUserId(), id);
+        return practiceService.courseReview(accountPrincipal.getUserId(), id);
     }
 
     @PostMapping("/questions/{id}/attempts")
-    public ResponseEntity<AttemptResponse> submit(@AuthenticationPrincipal AccountPrincipal account,
-            @PathVariable int id, @Valid @RequestBody AttemptRequest request) {
-        AttemptResponse result = practice.submit(account.getUserId(), id, request);
-        if ("QUEUED".equals(result.status()) || "RUNNING".equals(result.status())) {
-            return ResponseEntity.accepted().body(result);
+    public ResponseEntity<AttemptResponse> submit(@AuthenticationPrincipal AccountPrincipal accountPrincipal,
+            @PathVariable int id, @Valid @RequestBody AttemptRequest attemptRequest) {
+        AttemptResponse attemptResponse = practiceService.submit(accountPrincipal.getUserId(), id, attemptRequest);
+        if ("QUEUED".equals(attemptResponse.status()) || "RUNNING".equals(attemptResponse.status())) {
+            return ResponseEntity.accepted().body(attemptResponse);
         }
-        return ResponseEntity.ok(result);
+        return ResponseEntity.ok(attemptResponse);
     }
 
     @PostMapping("/questions/{id}/explanations")
-    public Map<String, String> explanation(@AuthenticationPrincipal AccountPrincipal account,
-            @PathVariable int id, @Valid @RequestBody ExplanationRequest request) {
-        return Map.of("explanation", practice.explain(account.getUserId(), id, request.attemptId()));
+    public Map<String, String> explanation(@AuthenticationPrincipal AccountPrincipal accountPrincipal,
+            @PathVariable int id, @Valid @RequestBody ExplanationRequest explanationRequest) {
+        return Map.of("explanation", practiceService.explain(accountPrincipal.getUserId(), id, explanationRequest.attemptId()));
     }
 
     public record ExplanationRequest(@Positive long attemptId) {
     }
 
     @GetMapping("/attempts/{id}")
-    public AttemptResponse attempt(@AuthenticationPrincipal AccountPrincipal account, @PathVariable long id) {
-        return practice.attempt(account.getUserId(), id);
+    public AttemptResponse attempt(@AuthenticationPrincipal AccountPrincipal accountPrincipal, @PathVariable long id) {
+        return practiceService.attempt(accountPrincipal.getUserId(), id);
     }
 }

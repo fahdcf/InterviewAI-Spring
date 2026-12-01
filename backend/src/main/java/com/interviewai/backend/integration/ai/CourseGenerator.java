@@ -15,23 +15,23 @@ public class CourseGenerator {
 
     private static final int CHAPTERS = 12;
     private static final int QUESTIONS_PER_TYPE = 20;
-    private final GeminiCourseClient client;
-    private final CoursePrompts prompts = new CoursePrompts();
+    private final GeminiCourseClient geminiCourseClient;
+    private final CoursePrompts coursePrompts = new CoursePrompts();
 
-    public CourseGenerator(GeminiCourseClient client) {
-        this.client = client;
+    public CourseGenerator(GeminiCourseClient geminiCourseClient) {
+        this.geminiCourseClient = geminiCourseClient;
     }
 
-    public GeneratedCourse generate(CourseInput input, boolean technical, IntConsumer stepComplete)
+    public GeneratedCourse generate(CourseInput courseInput, boolean technical, IntConsumer stepComplete)
             throws InterruptedException {
         String focus = technical ? "Technical knowledge and problem solving" : "Behavioural and soft skills";
-        String context = input.getContext();
-        if (input.getDescription() != null && !input.getDescription().isBlank()) {
-            context += "\n" + input.getDescription();
+        String context = courseInput.getContext();
+        if (courseInput.getDescription() != null && !courseInput.getDescription().isBlank()) {
+            context += "\n" + courseInput.getDescription();
         }
-        String cv = input.getCvText() == null ? "" : input.getCvText();
-        JsonNode outline = client.generate(prompts.buildChapterOutlinesPrompt(input.getInterviewType(),
-                input.getLanguage(), input.getTimeline(), context, cv, focus,
+        String cv = courseInput.getCvText() == null ? "" : courseInput.getCvText();
+        JsonNode outline = geminiCourseClient.generate(coursePrompts.buildChapterOutlinesPrompt(courseInput.getInterviewType(),
+                courseInput.getLanguage(), courseInput.getTimeline(), context, cv, focus,
                 "Prepare the candidate for the interview with practical exercises."));
         String title = text(outline, "course_title", 255);
         List<ChapterOutline> chapters = readOutline(outline);
@@ -39,8 +39,8 @@ public class CourseGenerator {
 
         List<GeneratedChapter> completed = new ArrayList<>();
         for (int start = 1; start <= CHAPTERS; start += 2) {
-            JsonNode answer = client.generate(prompts.buildChapterQuestionsPrompt(
-                    title, chapters, start, start + 1, input.getLanguage()));
+            JsonNode answer = geminiCourseClient.generate(coursePrompts.buildChapterQuestionsPrompt(
+                    title, chapters, start, start + 1, courseInput.getLanguage()));
             completed.addAll(readBatch(answer, chapters, start));
             stepComplete.accept(2 + start / 2);
         }

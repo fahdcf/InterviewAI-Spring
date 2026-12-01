@@ -50,32 +50,34 @@ public class AdminService {
             .appendFraction(ChronoField.NANO_OF_SECOND, 0, 9, true)
             .toFormatter();
 
-    private final AccountRepository accounts;
-    private final RoleRepository roles;
-    private final CourseRepository courses;
-    private final ChapterRepository chapters;
-    private final QuestionRepository questions;
-    private final ProgressRepository progress;
-    private final PracticeRepository attempts;
-    private final GoalRepository goals;
-    private final FeedbackRepository feedback;
-    private final OnboardingRepository onboarding;
+    private final AccountRepository accountRepository;
+    private final RoleRepository roleRepository;
+    private final CourseRepository courseRepository;
+    private final ChapterRepository chapterRepository;
+    private final QuestionRepository questionRepository;
+    private final ProgressRepository progressRepository;
+    private final PracticeRepository practiceRepository;
+    private final GoalRepository goalRepository;
+    private final FeedbackRepository feedbackRepository;
+    private final OnboardingRepository onboardingRepository;
     private final Clock clock;
 
-    public AdminService(AccountRepository accounts, RoleRepository roles, CourseRepository courses,
-            ChapterRepository chapters, QuestionRepository questions, ProgressRepository progress,
-            PracticeRepository attempts, GoalRepository goals, FeedbackRepository feedback,
-            OnboardingRepository onboarding, Clock clock) {
-        this.accounts = accounts;
-        this.roles = roles;
-        this.courses = courses;
-        this.chapters = chapters;
-        this.questions = questions;
-        this.progress = progress;
-        this.attempts = attempts;
-        this.goals = goals;
-        this.feedback = feedback;
-        this.onboarding = onboarding;
+    public AdminService(AccountRepository accountRepository, RoleRepository roleRepository,
+            CourseRepository courseRepository,
+            ChapterRepository chapterRepository, QuestionRepository questionRepository,
+                   ProgressRepository progressRepository,
+            PracticeRepository practiceRepository, GoalRepository goalRepository, FeedbackRepository feedbackRepository,
+            OnboardingRepository onboardingRepository, Clock clock) {
+        this.accountRepository = accountRepository;
+        this.roleRepository = roleRepository;
+        this.courseRepository = courseRepository;
+        this.chapterRepository = chapterRepository;
+        this.questionRepository = questionRepository;
+        this.progressRepository = progressRepository;
+        this.practiceRepository = practiceRepository;
+        this.goalRepository = goalRepository;
+        this.feedbackRepository = feedbackRepository;
+        this.onboardingRepository = onboardingRepository;
         this.clock = clock;
     }
 
@@ -84,31 +86,31 @@ public class AdminService {
         validatePage(page);
         validateStatus(status, "ACTIVE", "SUSPENDED");
         Page<AccountRepository.UserSummary> result =
-                accounts.findAdminUsers(searchPattern(search), status, role, PageRequest.of(page, PAGE_SIZE));
+                accountRepository.findAdminUsers(searchPattern(search), status, role, PageRequest.of(page, PAGE_SIZE));
         if (result.isEmpty()) {
             return new AdminPage<>(List.of(), page, (int) result.getTotalElements());
         }
         List<Integer> ids = result.getContent().stream().map(AccountRepository.UserSummary::getId).toList();
         Map<Integer, List<String>> rolesByUser = new LinkedHashMap<>();
-        for (AccountRepository.UserRole userRole : accounts.findRolesForUsers(ids)) {
+        for (AccountRepository.UserRole userRole : accountRepository.findRolesForUsers(ids)) {
             rolesByUser.computeIfAbsent(userRole.getUserId(), id -> new ArrayList<>()).add(userRole.getRole());
         }
-        List<AdminUser> users = result.getContent().stream()
+        List<AdminUser> adminUsers = result.getContent().stream()
                 .map(row -> toAdminUser(row, rolesByUser.getOrDefault(row.getId(), List.of())))
                 .toList();
-        return new AdminPage<>(users, page, (int) result.getTotalElements());
+        return new AdminPage<>(adminUsers, page, (int) result.getTotalElements());
     }
 
     @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_users')")
     public AdminUser user(int id) {
-        return accounts.findAdminUser(id)
-                .map(summary -> toAdminUser(summary, accounts.findRoles(id)))
+        return accountRepository.findAdminUser(id)
+                .map(summary -> toAdminUser(summary, accountRepository.findRoles(id)))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User unavailable."));
     }
 
     @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_users')")
     public List<String> roles() {
-        return roles.findAllByOrderByNameAsc().stream().map(Role::getName).toList();
+        return roleRepository.findAllByOrderByNameAsc().stream().map(Role::getName).toList();
     }
 
     @Transactional
@@ -123,7 +125,7 @@ public class AdminService {
         if (email != null) {
             current.setEmail(email.isBlank() ? null : email);
         }
-        if (requestedRole != null && !accounts.findRoles(id).equals(List.of(role))) {
+        if (requestedRole != null && !accountRepository.findRoles(id).equals(List.of(role))) {
             current.assignRole(requestedRole);
         }
         if (active != null && active != current.isActive()) {
@@ -136,13 +138,13 @@ public class AdminService {
     public void reset(int id, boolean allProgress) {
         AccountPrincipal actor = currentAdmin();
         lockManagedUser(actor, id);
-        progress.resetXp(id);
+        progressRepository.resetXp(id);
         if (allProgress) {
-            chapters.resetProgress(id);
-            questions.resetProgress(id);
-            courses.reopenCompleted(id);
-            attempts.deleteForUser(id);
-            goals.resetProgress(id);
+            chapterRepository.resetProgress(id);
+            questionRepository.resetProgress(id);
+            courseRepository.reopenCompleted(id);
+            practiceRepository.deleteForUser(id);
+            goalRepository.resetProgress(id);
         }
     }
 
@@ -151,19 +153,19 @@ public class AdminService {
         validatePage(page);
         validateStatus(status, "ACTIVE", "ARCHIVED", "COMPLETED");
         Page<CourseRepository.CourseDetails> result =
-                courses.findAdminCourses(searchPattern(search), status, PageRequest.of(page, PAGE_SIZE));
+                courseRepository.findAdminCourses(searchPattern(search), status, PageRequest.of(page, PAGE_SIZE));
         return new AdminPage<>(result.stream().map(AdminService::toAdminCourse).toList(),
                 page, (int) result.getTotalElements());
     }
 
     @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_courses')")
     public AdminCourse course(int id) {
-        return courses.findAdminCourse(id).map(AdminService::toAdminCourse)
+        return courseRepository.findAdminCourse(id).map(AdminService::toAdminCourse)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Course unavailable."));
     }
 
     private Course requireCourse(int id) {
-        return courses.findById(id)
+        return courseRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Course unavailable."));
     }
 
@@ -175,17 +177,17 @@ public class AdminService {
         }
         validateStatus(status, "ACTIVE", "ARCHIVED", "COMPLETED");
         Course course = requireCourse(id);
-        accounts.lockById(course.getUserId());
-        courses.setCourseStatus(id, status);
+        accountRepository.lockById(course.getUserId());
+        courseRepository.setCourseStatus(id, status);
     }
 
     @Transactional
     @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_courses')")
     public void deleteCourse(int id) {
         Course course = requireCourse(id);
-        accounts.lockById(course.getUserId());
-        feedback.deleteForCourse(id);
-        courses.deleteCourse(id);
+        accountRepository.lockById(course.getUserId());
+        feedbackRepository.deleteForCourse(id);
+        courseRepository.deleteCourse(id);
     }
 
     @Transactional(readOnly = true)
@@ -195,27 +197,30 @@ public class AdminService {
         LocalDateTime daily = utcStart(today);
         LocalDateTime weekly = utcStart(today.minusDays(6));
         LocalDateTime monthly = utcStart(today.withDayOfMonth(1));
-        return new AdminOverview((int) accounts.count(), accounts.countByActiveTrue(),
-                accounts.countByCreatedAtGreaterThanEqual(daily), accounts.countByCreatedAtGreaterThanEqual(weekly),
-                accounts.countByCreatedAtGreaterThanEqual(monthly), (int) courses.count(),
-                courses.countByStatus("COMPLETED"), chapters.countByStatus("COMPLETED"), (int) questions.count(),
-                questions.countByStatusIn(List.of("COMPLETED", "INCORRECT")), progress.averageXp(),
-                categories(onboarding.countInterviewTypes()), categories(onboarding.countLanguages()),
-                dailyCounts(accounts.countNewAccounts(weekly)), dailyCounts(progress.countDailyUsage(weekly)));
+        return new AdminOverview((int) accountRepository.count(), accountRepository.countByActiveTrue(),
+                accountRepository.countByCreatedAtGreaterThanEqual(daily),
+                accountRepository.countByCreatedAtGreaterThanEqual(weekly),
+                accountRepository.countByCreatedAtGreaterThanEqual(monthly), (int) courseRepository.count(),
+                courseRepository.countByStatus("COMPLETED"),
+                chapterRepository.countByStatus("COMPLETED"), (int) questionRepository.count(),
+                questionRepository.countByStatusIn(List.of("COMPLETED", "INCORRECT")), progressRepository.averageXp(),
+                categories(onboardingRepository.countInterviewTypes()), categories(onboardingRepository.countLanguages()),
+                dailyCounts(accountRepository.countNewAccounts(weekly)),
+               dailyCounts(progressRepository.countDailyUsage(weekly)));
     }
 
     private Role requireAssignableRole(AccountPrincipal actor, String name) {
         if (isSuperAdmin(actor) || "CANDIDATE".equals(name)) {
-            return roles.findByName(name).filter(role -> role.getName().equals(name))
+            return roleRepository.findByName(name).filter(role -> role.getName().equals(name))
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot assign this role."));
         }
         throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot assign this role.");
     }
 
     private UserAccount lockManagedUser(AccountPrincipal actor, int id) {
-        UserAccount target = accounts.lockById(id)
+        UserAccount target = accountRepository.lockById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User unavailable."));
-        if (!isSuperAdmin(actor) && accounts.findRoles(id).stream().anyMatch(role -> !"CANDIDATE".equals(role))) {
+        if (!isSuperAdmin(actor) && accountRepository.findRoles(id).stream().anyMatch(role -> !"CANDIDATE".equals(role))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot manage this staff account.");
         }
         return target;

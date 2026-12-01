@@ -13,17 +13,18 @@ public class AuthApi {
 
     public AccountSummary login(String identifier, String password) throws IOException, InterruptedException {
         ApiClient.Credential attempt = apiClient.beginLogin();
-        LoginResponse response = apiClient.writePublicJson("/api/v1/auth/login",
+        LoginResponse loginResponse = apiClient.writePublicJson("/api/v1/auth/login",
                 Map.of("identifier", identifier, "password", password), LoginResponse.class);
-        AccountSummary account = response == null ? null : response.account();
-        if (account == null || account.getId() < 1 || account.getUsername() == null || !"Bearer".equals(response.tokenType())
-                || response.accessToken() == null || response.accessToken().isBlank()) {
+        AccountSummary accountSummary = loginResponse == null ? null : loginResponse.account();
+        if (accountSummary == null || accountSummary.getId() < 1 || accountSummary.getUsername() == null
+                || !"Bearer".equals(loginResponse.tokenType())
+                || loginResponse.accessToken() == null || loginResponse.accessToken().isBlank()) {
             throw new IOException("The backend did not return sign-in credentials.");
         }
-        if (Thread.currentThread().isInterrupted() || !apiClient.storeToken(attempt, response.accessToken())) {
+        if (Thread.currentThread().isInterrupted() || !apiClient.storeToken(attempt, loginResponse.accessToken())) {
             throw new InterruptedException("Sign-in was cancelled.");
         }
-        return account;
+        return accountSummary;
     }
 
     public void register(String username, String email, String password) throws IOException, InterruptedException {

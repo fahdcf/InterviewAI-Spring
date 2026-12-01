@@ -16,18 +16,18 @@ import java.util.Optional;
 @PreAuthorize("isAuthenticated() and principal.userId == #userId")
 public class CourseJobService {
 
-    private final CourseJobRepository jobs;
-    private final AccountService accounts;
+    private final CourseJobRepository courseJobRepository;
+    private final AccountService accountService;
 
-    public CourseJobService(CourseJobRepository jobs, AccountService accounts) {
-        this.jobs = jobs;
-        this.accounts = accounts;
+    public CourseJobService(CourseJobRepository courseJobRepository, AccountService accountService) {
+        this.courseJobRepository = courseJobRepository;
+        this.accountService = accountService;
     }
 
     @Transactional
     public CourseJob start(int userId, String requestId, Long retryJobId) {
-        accounts.lockActiveAccount(userId);
-        Optional<GenerationJob> existing = jobs.findByUserIdAndRequestId(userId, requestId);
+        accountService.lockActiveAccount(userId);
+        Optional<GenerationJob> existing = courseJobRepository.findByUserIdAndRequestId(userId, requestId);
         if (existing.isPresent()) {
             return toResponse(existing.get());
         }
@@ -37,14 +37,14 @@ public class CourseJobService {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Only a stopped generation can be retried.");
             }
         }
-        if (jobs.existsByUserIdAndStatusIn(userId, List.of("QUEUED", "RUNNING"))) {
+        if (courseJobRepository.existsByUserIdAndStatusIn(userId, List.of("QUEUED", "RUNNING"))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "A course is already being generated. Open Generation status from the dashboard.");
         }
-        if (jobs.queue(userId, requestId) != 1) {
+        if (courseJobRepository.queue(userId, requestId) != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Save interview preferences first.");
         }
-        return toResponse(jobs.findByUserIdAndRequestId(userId, requestId).orElseThrow());
+        return toResponse(courseJobRepository.findByUserIdAndRequestId(userId, requestId).orElseThrow());
     }
 
     public CourseJob get(int userId, long jobId) {
@@ -52,11 +52,11 @@ public class CourseJobService {
     }
 
     public Optional<CourseJob> latest(int userId) {
-        return jobs.findFirstByUserIdOrderByIdDesc(userId).map(CourseJobService::toResponse);
+        return courseJobRepository.findFirstByUserIdOrderByIdDesc(userId).map(CourseJobService::toResponse);
     }
 
     private GenerationJob requireJob(int userId, long jobId) {
-        return jobs.findByUserIdAndId(userId, jobId)
+        return courseJobRepository.findByUserIdAndId(userId, jobId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Generation job unavailable."));
     }
 

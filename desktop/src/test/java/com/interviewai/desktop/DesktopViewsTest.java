@@ -162,18 +162,18 @@ class DesktopViewsTest {
         server.start();
 
         URI baseUrl = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
-        try (HttpClient http = HttpClient.newHttpClient();
+        try (HttpClient httpClient = HttpClient.newHttpClient();
                 ExecutorService executor = Executors.newSingleThreadExecutor()) {
             try {
                 onFx(() -> {
-                    ApiClient api = new ApiClient(baseUrl, http);
+                    ApiClient apiClient = new ApiClient(baseUrl, httpClient);
                     stage = new Stage();
                     stage.setOpacity(0);
-                    DesktopNavigator navigator = new DesktopNavigator(stage, new AuthApi(api),
-                            new HealthApi(api), new DashboardApi(api), executor, new OnboardingApi(api),
-                            new CourseJobApi(api), new PracticeApi(api), new ProgressApi(api), new ProfileApi(api),
-                            new AdminApi(api), baseUrl.toString());
-                    navigator.showLogin("");
+                    DesktopNavigator desktopNavigator = new DesktopNavigator(stage, new AuthApi(apiClient),
+                            new HealthApi(apiClient), new DashboardApi(apiClient), executor, new OnboardingApi(apiClient),
+                            new CourseJobApi(apiClient), new PracticeApi(apiClient), new ProgressApi(apiClient), new ProfileApi(apiClient),
+                            new AdminApi(apiClient), baseUrl.toString());
+                    desktopNavigator.showLogin("");
                     stage.show();
                     return null;
                 });
@@ -285,7 +285,7 @@ class DesktopViewsTest {
     void savedCandidateProgressSurvivesApplicationRestarts() throws Exception {
         String candidate = System.getenv("INTERVIEWAI_RESTART_CANDIDATE");
         assertNotNull(candidate);
-        DesktopApplication app = openApplication();
+        DesktopApplication desktopApplication = openApplication();
         try {
             signIn(candidate);
             waitForText("#xpLabel", String.format("%,d XP", 1290));
@@ -301,7 +301,7 @@ class DesktopViewsTest {
         } finally {
             onFx(() -> {
                 stage.close();
-                app.stop();
+                desktopApplication.stop();
                 return null;
             });
         }
@@ -309,11 +309,11 @@ class DesktopViewsTest {
 
     private DesktopApplication openApplication() throws Exception {
         return onFx(() -> {
-            DesktopApplication application = new DesktopApplication();
+            DesktopApplication desktopApplication = new DesktopApplication();
             stage = new Stage();
             stage.setOpacity(0);
-            application.start(stage);
-            return application;
+            desktopApplication.start(stage);
+            return desktopApplication;
         });
     }
 
@@ -321,7 +321,7 @@ class DesktopViewsTest {
     @EnabledIfSystemProperty(named = "interviewai.journey", matches = "true")
     void desktopJourneyAgainstPackagedBackend() throws Exception {
         assertNotNull(System.getenv("INTERVIEWAI_API_URL"), "Set the disposable backend's origin.");
-        DesktopApplication app = openApplication();
+        DesktopApplication desktopApplication = openApplication();
         try {
             String username = "desktop-" + UUID.randomUUID().toString().substring(0, 12);
             press("Create account");
@@ -403,7 +403,7 @@ class DesktopViewsTest {
         } finally {
             onFx(() -> {
                 stage.close();
-                app.stop();
+                desktopApplication.stop();
                 return null;
             });
         }

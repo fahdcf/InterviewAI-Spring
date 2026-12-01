@@ -28,46 +28,47 @@ import java.util.Set;
 @PreAuthorize("isAuthenticated() and principal.userId == #userId")
 public class DashboardService {
 
-    private final CourseRepository courses;
-    private final AccountService accounts;
-    private final ChapterRepository chapters;
-    private final InterviewPrepRepository pairs;
-    private final ProgressRepository progress;
+    private final CourseRepository courseRepository;
+    private final AccountService accountService;
+    private final ChapterRepository chapterRepository;
+    private final InterviewPrepRepository interviewPrepRepository;
+    private final ProgressRepository progressRepository;
     private final Clock clock;
 
-    public DashboardService(CourseRepository courses, AccountService accounts, ChapterRepository chapters,
-            InterviewPrepRepository pairs, ProgressRepository progress, Clock clock) {
-        this.courses = courses;
-        this.accounts = accounts;
-        this.chapters = chapters;
-        this.pairs = pairs;
-        this.progress = progress;
+    public DashboardService(CourseRepository courseRepository, AccountService accountService,
+            ChapterRepository chapterRepository,
+            InterviewPrepRepository interviewPrepRepository, ProgressRepository progressRepository, Clock clock) {
+        this.courseRepository = courseRepository;
+        this.accountService = accountService;
+        this.chapterRepository = chapterRepository;
+        this.interviewPrepRepository = interviewPrepRepository;
+        this.progressRepository = progressRepository;
         this.clock = clock;
     }
 
     @Transactional(readOnly = true)
     public DashboardResponse load(int userId) {
-        List<CourseSummary> available = listCourses(userId);
-        List<CoursePair> availablePairs = pairs.findByUserIdOrderByCreatedAtDescIdDesc(userId).stream()
+        List<CourseSummary> courseSummaries = listCourses(userId);
+        List<CoursePair> coursePairs = interviewPrepRepository.findByUserIdOrderByCreatedAtDescIdDesc(userId).stream()
                 .map(pair -> new CoursePair(pair.getId(), pair.getTechnicalCourseId(), pair.getSoftSkillsCourseId()))
                 .toList();
-        UserAccount saved = accounts.findActiveAccount(userId);
+        UserAccount saved = accountService.findActiveAccount(userId);
 
-        Integer courseId = findActiveCourse(available, availablePairs, saved.getLastCourseId());
-        List<ChapterSummary> chapters = courseId == null ? List.of() : readChapters(courseId);
-        Integer chapterId = findActiveChapter(chapters,
+        Integer courseId = findActiveCourse(courseSummaries, coursePairs, saved.getLastCourseId());
+        List<ChapterSummary> chapterSummaries = courseId == null ? List.of() : readChapters(courseId);
+        Integer chapterId = findActiveChapter(chapterSummaries,
                 courseId != null && courseId.equals(saved.getLastCourseId()) ? saved.getLastChapterId() : null);
-        return new DashboardResponse(available, availablePairs, courseId, chapterId, chapters,
-                progress.findTotalXp(userId),
-                calculateStreak(activityDates(userId, progress, clock), LocalDate.now(clock)));
+        return new DashboardResponse(courseSummaries, coursePairs, courseId, chapterId, chapterSummaries,
+                progressRepository.findTotalXp(userId),
+                calculateStreak(activityDates(userId, progressRepository, clock), LocalDate.now(clock)));
     }
 
     public List<CourseSummary> listCourses(int userId) {
-        return courses.findAvailableCourses(userId).stream().map(DashboardService::toSummary).toList();
+        return courseRepository.findAvailableCourses(userId).stream().map(DashboardService::toSummary).toList();
     }
 
     public CourseSummary getCourse(int userId, int courseId) {
-        return courses.findAvailableCourse(userId, courseId).map(DashboardService::toSummary)
+        return courseRepository.findAvailableCourse(userId, courseId).map(DashboardService::toSummary)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Course unavailable."));
     }
 
@@ -78,12 +79,12 @@ public class DashboardService {
     }
 
     @Transactional
-    public void saveLocation(int userId, NavigationRequest location) {
-        UserAccount account = accounts.lockActiveAccount(userId);
-        int courseId = location.getCourseId();
-        Integer chapterId = location.getChapterId();
+    public void saveLocation(int userId, NavigationRequest navigationRequest) {
+        UserAccount account = accountService.lockActiveAccount(userId);
+        int courseId = navigationRequest.getCourseId();
+        Integer chapterId = navigationRequest.getChapterId();
         getCourse(userId, courseId);
-        if (chapterId != null && !chapters.existsByIdAndCourseId(chapterId, courseId)) {
+        if (chapterId != null && !chapterRepository.existsByIdAndCourseId(chapterId, courseId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter unavailable for this course.");
         }
         account.saveLocation(courseId, chapterId);
@@ -94,49 +95,49 @@ public class DashboardService {
     }
 
     private List<ChapterSummary> readChapters(int courseId) {
-        return chapters.findChapters(courseId).stream()
+        return chapterRepository.findChapters(courseId).stream()
                 .map(chapter -> new ChapterSummary(chapter.getId(), chapter.getNumber(), chapter.getName(),
                         chapter.getDescription(), chapter.getStatus(), chapter.getQuestionCount(), chapter.getAnsweredCount()))
                 .toList();
     }
 
-    static List<LocalDate> activityDates(int userId, ProgressRepository progress, Clock clock) {
-        return progress.findActivityTimes(userId).stream()
+    static List<LocalDate> activityDates(int userId, ProgressRepository progressRepository, Clock clock) {
+        return progressRepository.findActivityTimes(userId).stream()
                 .map(time -> time.atOffset(ZoneOffset.UTC).atZoneSameInstant(clock.getZone()).toLocalDate())
                 .distinct().toList();
     }
 
-    private Integer findActiveCourse(List<CourseSummary> available, List<CoursePair> pairs, Integer savedId) {
+    private Integer findActiveCourse(List<CourseSummary> courseSummaries, List<CoursePair> coursePairs, Integer savedId) {
         Set<Integer> ids = new HashSet<>();
-        for (CourseSummary course : available) {
-            ids.add(course.getId());
+        for (CourseSummary courseSummary : courseSummaries) {
+            ids.add(courseSummary.getId());
         }
         if (ids.contains(savedId)) {
             return savedId;
         }
-        for (CoursePair pair : pairs) {
-            if (ids.contains(pair.getTechnicalCourseId())) {
-                return pair.getTechnicalCourseId();
+        for (CoursePair coursePair : coursePairs) {
+            if (ids.contains(coursePair.getTechnicalCourseId())) {
+                return coursePair.getTechnicalCourseId();
             }
-            if (ids.contains(pair.getSoftSkillsCourseId())) {
-                return pair.getSoftSkillsCourseId();
+            if (ids.contains(coursePair.getSoftSkillsCourseId())) {
+                return coursePair.getSoftSkillsCourseId();
             }
         }
-        return available.isEmpty() ? null : available.getFirst().getId();
+        return courseSummaries.isEmpty() ? null : courseSummaries.getFirst().getId();
     }
 
-    private Integer findActiveChapter(List<ChapterSummary> chapters, Integer savedId) {
-        for (ChapterSummary chapter : chapters) {
-            if (savedId != null && chapter.getId() == savedId) {
+    private Integer findActiveChapter(List<ChapterSummary> chapterSummaries, Integer savedId) {
+        for (ChapterSummary chapterSummary : chapterSummaries) {
+            if (savedId != null && chapterSummary.getId() == savedId) {
                 return savedId;
             }
         }
-        for (ChapterSummary chapter : chapters) {
-            if (!"COMPLETED".equals(chapter.getStatus())) {
-                return chapter.getId();
+        for (ChapterSummary chapterSummary : chapterSummaries) {
+            if (!"COMPLETED".equals(chapterSummary.getStatus())) {
+                return chapterSummary.getId();
             }
         }
-        return chapters.isEmpty() ? null : chapters.getLast().getId();
+        return chapterSummaries.isEmpty() ? null : chapterSummaries.getLast().getId();
     }
 
     static int calculateStreak(List<LocalDate> activityDates, LocalDate today) {

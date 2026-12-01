@@ -9,45 +9,47 @@ import java.util.Map;
 public class AdminApi {
 
     private static final String BASE = "/api/v1/admin";
-    private final ApiClient api;
+    private final ApiClient apiClient;
 
-    public AdminApi(ApiClient api) {
-        this.api = api;
+    public AdminApi(ApiClient apiClient) {
+        this.apiClient = apiClient;
     }
 
     public Overview overview() throws IOException, InterruptedException {
-        return api.readJson(BASE + "/overview", Overview.class);
+        return apiClient.readJson(BASE + "/overview", Overview.class);
     }
 
     public UserPage users(String search, String status, String role, int page)
             throws IOException, InterruptedException {
-        return api.readJson(BASE + "/users?search=" + encode(search) + "&status=" + encode(status)
+        return apiClient.readJson(BASE + "/users?search=" + encode(search) + "&status=" + encode(status)
                 + "&role=" + encode(role) + "&page=" + page, UserPage.class);
     }
 
     public List<String> roles() throws IOException, InterruptedException {
-        return List.of(api.readJson(BASE + "/users/roles", String[].class));
+        return List.of(apiClient.readJson(BASE + "/users/roles", String[].class));
     }
 
     public CoursePage courses(String search, String status, int page) throws IOException, InterruptedException {
-        return api.readJson(BASE + "/courses?search=" + encode(search) + "&status=" + encode(status)
+        return apiClient.readJson(BASE + "/courses?search=" + encode(search) + "&status=" + encode(status)
                 + "&page=" + page, CoursePage.class);
     }
 
     public void updateUser(int id, Map<String, Object> change) throws IOException, InterruptedException {
-        api.writeJson("PATCH", BASE + "/users/" + id, change, Void.class);
+        apiClient.writeJson("PATCH", BASE + "/users/" + id, change, Void.class);
     }
 
     public void reset(int id, boolean progress) throws IOException, InterruptedException {
-        api.writeJson("POST", BASE + "/users/" + id + (progress ? "/progress-reset" : "/xp-reset"), Map.of(), Void.class);
+        apiClient.writeJson("POST", BASE + "/users/" + id + (progress ? "/progress-reset" : "/xp-reset"),
+                Map.of(), Void.class);
     }
 
     public void archiveCourse(int id, boolean archive) throws IOException, InterruptedException {
-        api.writeJson("PATCH", BASE + "/courses/" + id, Map.of("status", archive ? "ARCHIVED" : "ACTIVE"), Void.class);
+        apiClient.writeJson("PATCH", BASE + "/courses/" + id,
+                Map.of("status", archive ? "ARCHIVED" : "ACTIVE"), Void.class);
     }
 
     public void deleteCourse(int id) throws IOException, InterruptedException {
-        api.writeJson("DELETE", BASE + "/courses/" + id, Map.of(), Void.class);
+        apiClient.writeJson("DELETE", BASE + "/courses/" + id, Map.of(), Void.class);
     }
 
     private String encode(String value) {

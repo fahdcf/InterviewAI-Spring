@@ -24,14 +24,14 @@ public class ProviderFixtures {
         HttpServer provider = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         provider.createContext("/generate", exchange -> {
             try (exchange) {
-                ObjectMapper json = new ObjectMapper();
-                String prompt = json.readTree(exchange.getRequestBody())
+                ObjectMapper objectMapper = new ObjectMapper();
+                String prompt = objectMapper.readTree(exchange.getRequestBody())
                         .path("contents").path(0).path("parts").path(0).path("text").asText();
                 if (prompt.contains("UNAVAILABLE_MODEL")) {
                     exchange.sendResponseHeaders(404, -1);
                     return;
                 }
-                ObjectNode content = json.createObjectNode();
+                ObjectNode content = objectMapper.createObjectNode();
                 ArrayNode chapters = content.putArray("chapters");
                 if (prompt.contains("Generate a comprehensive interview preparation course outline")) {
                     boolean failSoftSkills = prompt.contains("FAIL_SOFT_SKILLS") && prompt.contains("Behavioural");
@@ -61,9 +61,9 @@ public class ProviderFixtures {
                         }
                     }
                 }
-                byte[] response = json.writeValueAsBytes(Map.of("candidates", List.of(Map.of(
+                byte[] response = objectMapper.writeValueAsBytes(Map.of("candidates", List.of(Map.of(
                         "finishReason", "STOP", "content", Map.of("parts", List.of(
-                                Map.of("text", json.writeValueAsString(content))))))));
+                                Map.of("text", objectMapper.writeValueAsString(content))))))));
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(200, response.length);
                 exchange.getResponseBody().write(response);
@@ -71,21 +71,21 @@ public class ProviderFixtures {
         });
         provider.createContext("/grade", exchange -> {
             try (exchange) {
-                ObjectMapper json = new ObjectMapper();
-                JsonNode request = json.readTree(exchange.getRequestBody());
+                ObjectMapper objectMapper = new ObjectMapper();
+                JsonNode request = objectMapper.readTree(exchange.getRequestBody());
                 String userMessage = request.path("messages").path(1).path("content").asText();
-                String answer = json.readTree(userMessage).path("candidateAnswer").asText();
+                String answer = objectMapper.readTree(userMessage).path("candidateAnswer").asText();
                 boolean explanation = !request.has("response_format");
                 if ("unavailable".equals(answer) || (explanation && "Other".equals(answer))) {
                     exchange.sendResponseHeaders(503, -1);
                     return;
                 }
-                String grade = json.writeValueAsString(Map.of(
+                String grade = objectMapper.writeValueAsString(Map.of(
                         "score", "mostly correct".equals(answer) ? 70 : 69,
                         "strengths", "You covered the basic idea.",
                         "improvements", "You can add an example.",
                         "explanation", "Sample grade."));
-                byte[] response = json.writeValueAsBytes(Map.of("choices", List.of(
+                byte[] response = objectMapper.writeValueAsBytes(Map.of("choices", List.of(
                         Map.of("message", Map.of("content", explanation ? "Sample explanation." : grade)))));
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(200, response.length);

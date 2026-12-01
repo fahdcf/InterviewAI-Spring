@@ -9,26 +9,26 @@ import java.util.UUID;
 public class CourseJobApi {
 
     private static final String PATH = "/api/v1/course-jobs";
-    private final ApiClient api;
+    private final ApiClient apiClient;
 
-    public CourseJobApi(ApiClient api) {
-        this.api = api;
+    public CourseJobApi(ApiClient apiClient) {
+        this.apiClient = apiClient;
     }
 
     public CourseJobStatus start(UUID requestId) throws IOException, InterruptedException {
-        return api.writeJson("POST", PATH, Map.of("requestId", requestId), CourseJobStatus.class);
+        return apiClient.writeJson("POST", PATH, Map.of("requestId", requestId), CourseJobStatus.class);
     }
 
     public CourseJobStatus retry(long jobId, UUID requestId) throws IOException, InterruptedException {
-        return api.writeJson("POST", PATH + "/" + jobId + "/retry",
+        return apiClient.writeJson("POST", PATH + "/" + jobId + "/retry",
                 Map.of("requestId", requestId), CourseJobStatus.class);
     }
 
     public CourseJobStatus get(long jobId) throws IOException, InterruptedException {
-        return api.readJson(PATH + "/" + jobId, CourseJobStatus.class);
+        return apiClient.readJson(PATH + "/" + jobId, CourseJobStatus.class);
     }
 
     public CourseJobStatus latest() throws IOException, InterruptedException {
-        return api.readJson(PATH + "/latest", CourseJobStatus.class);
+        return apiClient.readJson(PATH + "/latest", CourseJobStatus.class);
     }
 }

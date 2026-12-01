@@ -21,9 +21,9 @@ import java.util.function.Consumer;
 
 public class ProfileController extends ScreenController {
 
-    private AccountSummary account;
-    private final ProfileApi api;
-    private final DesktopNavigator navigator;
+    private AccountSummary accountSummary;
+    private final ProfileApi profileApi;
+    private final DesktopNavigator desktopNavigator;
     private final Executor executor;
 
     @FXML private VBox form;
@@ -35,21 +35,23 @@ public class ProfileController extends ScreenController {
     @FXML private Label status;
     @FXML private Label statistics;
 
-    public ProfileController(AccountSummary account, ProfileApi api, DesktopNavigator navigator, Executor executor) {
-        this.account = account;
-        this.api = api;
-        this.navigator = navigator;
+    public ProfileController(AccountSummary accountSummary, ProfileApi profileApi,
+            DesktopNavigator desktopNavigator, Executor executor) {
+        this.accountSummary = accountSummary;
+        this.profileApi = profileApi;
+        this.desktopNavigator = desktopNavigator;
         this.executor = executor;
     }
 
     @FXML
     private void initialize() {
-        username.setText(account.getUsername());
-        deleteButton.setVisible(!account.isAdministrator());
-        deleteButton.setManaged(!account.isAdministrator());
-        run("Loading profile…", api::progress, progress -> {
+        username.setText(accountSummary.getUsername());
+        deleteButton.setVisible(!accountSummary.isAdministrator());
+        deleteButton.setManaged(!accountSummary.isAdministrator());
+        run("Loading profile…", profileApi::progress, progressSummary -> {
             statistics.setText(String.format("%,d XP · %d day streak · %d courses · %d completed chapters",
-                    progress.totalXp(), progress.streak(), progress.totalCourses(), progress.completedChapters()));
+                    progressSummary.totalXp(), progressSummary.streak(),
+                    progressSummary.totalCourses(), progressSummary.completedChapters()));
             status.setText("");
         });
     }
@@ -61,9 +63,9 @@ public class ProfileController extends ScreenController {
             status.setText("Enter a username.");
             return;
         }
-        run("Saving username…", () -> api.rename(name), updated -> {
-            account = updated;
-            username.setText(account.getUsername());
+        run("Saving username…", () -> profileApi.rename(name), updatedAccountSummary -> {
+            accountSummary = updatedAccountSummary;
+            username.setText(accountSummary.getUsername());
             status.setText("Username saved.");
         });
     }
@@ -78,9 +80,9 @@ public class ProfileController extends ScreenController {
         }
         clearPasswords();
         run("Changing password…", () -> {
-            api.changePassword(oldValue, replacement);
+            profileApi.changePassword(oldValue, replacement);
             return null;
-        }, result -> navigator.showLogin("Password changed. Sign in again."));
+        }, result -> desktopNavigator.showLogin("Password changed. Sign in again."));
     }
 
     @FXML
@@ -97,14 +99,14 @@ public class ProfileController extends ScreenController {
         }
         clearPasswords();
         run("Deleting account…", () -> {
-            api.delete(password);
+            profileApi.delete(password);
             return null;
-        }, result -> navigator.showLogin("Your account was deleted."));
+        }, result -> desktopNavigator.showLogin("Your account was deleted."));
     }
 
     @FXML
     private void back() {
-        navigator.showAccount(account);
+        desktopNavigator.showAccount(accountSummary);
     }
 
     private void clearPasswords() {
@@ -127,7 +129,7 @@ public class ProfileController extends ScreenController {
         task.setOnFailed(event -> {
             form.setDisable(false);
             if (task.getException() instanceof ApiException error && error.getStatus() == 401) {
-                navigator.showLogin("Sign in again to continue.");
+                desktopNavigator.showLogin("Sign in again to continue.");
                 return;
             }
             status.setText(task.getException() instanceof ApiException error

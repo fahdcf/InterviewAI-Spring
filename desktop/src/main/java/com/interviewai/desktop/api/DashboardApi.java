@@ -8,20 +8,20 @@ import java.util.Map;
 
 public class DashboardApi {
 
-    private final ApiClient api;
+    private final ApiClient apiClient;
 
-    public DashboardApi(ApiClient api) {
-        this.api = api;
+    public DashboardApi(ApiClient apiClient) {
+        this.apiClient = apiClient;
     }
 
     public DashboardResponse load() throws IOException, InterruptedException {
-        return api.readJson("/api/v1/dashboard", DashboardResponse.class);
+        return apiClient.readJson("/api/v1/dashboard", DashboardResponse.class);
     }
 
     public void saveLocation(int courseId, Integer chapterId) throws IOException, InterruptedException {
         Map<String, Object> location = new HashMap<>();
         location.put("courseId", courseId);
         location.put("chapterId", chapterId);
-        api.writeJson("PUT", "/api/v1/me/navigation", location, Void.class);
+        apiClient.writeJson("PUT", "/api/v1/me/navigation", location, Void.class);
     }
 }

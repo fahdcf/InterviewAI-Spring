@@ -14,17 +14,17 @@ import java.util.regex.Pattern;
 public class AccountPasswordEncoder implements PasswordEncoder {
 
     private static final Pattern LEGACY_HASH = Pattern.compile("[0-9a-f]{64}");
-    private final BCryptPasswordEncoder bcrypt = new BCryptPasswordEncoder();
+    private final BCryptPasswordEncoder bcryptPasswordEncoder = new BCryptPasswordEncoder();
 
     @Override
     public String encode(CharSequence password) {
-        return bcrypt.encode(password);
+        return bcryptPasswordEncoder.encode(password);
     }
 
     @Override
     public boolean matches(CharSequence password, String hash) {
         if (!isLegacyHash(hash)) {
-            return bcrypt.matches(password, hash);
+            return bcryptPasswordEncoder.matches(password, hash);
         }
 
         byte[] stored = HexFormat.of().parseHex(hash);

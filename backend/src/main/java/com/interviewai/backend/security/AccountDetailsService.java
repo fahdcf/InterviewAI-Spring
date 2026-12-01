@@ -17,37 +17,37 @@ import java.util.Optional;
 @Service
 public class AccountDetailsService implements UserDetailsService {
 
-    private final AccountRepository accounts;
+    private final AccountRepository accountRepository;
 
-    public AccountDetailsService(AccountRepository accounts) {
-        this.accounts = accounts;
+    public AccountDetailsService(AccountRepository accountRepository) {
+        this.accountRepository = accountRepository;
     }
 
     @Override
     public AccountPrincipal loadUserByUsername(String identifier) {
-        UserAccount account = accounts.findByLogin(identifier)
+        UserAccount account = accountRepository.findByLogin(identifier)
                 .orElseThrow(() -> new UsernameNotFoundException("Account not found."));
         return principal(account);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public Optional<AccountPrincipal> loadForToken(JwtService.TokenClaims token) {
-        return accounts.findById(token.userId())
+    public Optional<AccountPrincipal> loadForToken(JwtService.TokenClaims tokenClaims) {
+        return accountRepository.findById(tokenClaims.userId())
                 .filter(UserAccount::isActive)
-                .filter(account -> account.getCredentialVersion() == token.credentialVersion())
+                .filter(account -> account.getCredentialVersion() == tokenClaims.credentialVersion())
                 .map(account -> {
-                    AccountPrincipal principal = principal(account);
-                    principal.eraseCredentials();
-                    return principal;
+                    AccountPrincipal accountPrincipal = principal(account);
+                    accountPrincipal.eraseCredentials();
+                    return accountPrincipal;
                 });
     }
 
     private AccountPrincipal principal(UserAccount account) {
         List<GrantedAuthority> authorities = new ArrayList<>();
-        for (String role : accounts.findRoles(account.getId())) {
+        for (String role : accountRepository.findRoles(account.getId())) {
             authorities.add(new SimpleGrantedAuthority("ROLE_" + role));
         }
-        for (String permission : accounts.findPermissions(account.getId())) {
+        for (String permission : accountRepository.findPermissions(account.getId())) {
             authorities.add(new SimpleGrantedAuthority(permission));
         }
         return new AccountPrincipal(account, authorities);

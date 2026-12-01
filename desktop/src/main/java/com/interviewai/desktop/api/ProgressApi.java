@@ -7,35 +7,35 @@ import java.util.UUID;
 
 public class ProgressApi {
 
-    private final ApiClient api;
+    private final ApiClient apiClient;
 
-    public ProgressApi(ApiClient api) {
-        this.api = api;
+    public ProgressApi(ApiClient apiClient) {
+        this.apiClient = apiClient;
     }
 
     public Page load() throws IOException, InterruptedException {
         return new Page(
-                api.readJson("/api/v1/progress", Summary.class),
-                List.of(api.readJson("/api/v1/goals", Goal[].class)),
-                List.of(api.readJson("/api/v1/quests", Quest[].class)),
-                List.of(api.readJson("/api/v1/leaderboard", Ranking[].class)));
+                apiClient.readJson("/api/v1/progress", Summary.class),
+                List.of(apiClient.readJson("/api/v1/goals", Goal[].class)),
+                List.of(apiClient.readJson("/api/v1/quests", Quest[].class)),
+                List.of(apiClient.readJson("/api/v1/leaderboard", Ranking[].class)));
     }
 
     public void addGoal(String name, String type, int target) throws IOException, InterruptedException {
-        api.writeJson("POST", "/api/v1/goals", Map.of("name", name, "type", type, "target", target), Void.class);
+        apiClient.writeJson("POST", "/api/v1/goals", Map.of("name", name, "type", type, "target", target), Void.class);
     }
 
     public void updateGoal(int id, String name, String type, int target) throws IOException, InterruptedException {
-        api.writeJson("PATCH", "/api/v1/goals/" + id,
+        apiClient.writeJson("PATCH", "/api/v1/goals/" + id,
                 Map.of("name", name, "type", type, "target", target), Void.class);
     }
 
     public void removeGoal(int id) throws IOException, InterruptedException {
-        api.writeJson("DELETE", "/api/v1/goals/" + id, Map.of(), Void.class);
+        apiClient.writeJson("DELETE", "/api/v1/goals/" + id, Map.of(), Void.class);
     }
 
     public void claim(String type, UUID requestId) throws IOException, InterruptedException {
-        api.writeJson("POST", "/api/v1/quests/" + type + "/claims", Map.of("requestId", requestId), Void.class);
+        apiClient.writeJson("POST", "/api/v1/quests/" + type + "/claims", Map.of("requestId", requestId), Void.class);
     }
 
     public record Page(Summary summary, List<Goal> goals, List<Quest> quests, List<Ranking> leaderboard) {

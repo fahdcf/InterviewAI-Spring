@@ -22,34 +22,35 @@ import java.util.UUID;
 @RequestMapping("/api/v1/course-jobs")
 public class CourseJobController {
 
-    private final CourseJobService jobs;
+    private final CourseJobService courseJobService;
 
-    public CourseJobController(CourseJobService jobs) {
-        this.jobs = jobs;
+    public CourseJobController(CourseJobService courseJobService) {
+        this.courseJobService = courseJobService;
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public CourseJob start(@AuthenticationPrincipal AccountPrincipal account, @Valid @RequestBody JobRequest request) {
-        return jobs.start(account.getUserId(), request.getRequestId().toString(), null);
+    public CourseJob start(@AuthenticationPrincipal AccountPrincipal accountPrincipal,
+            @Valid @RequestBody JobRequest jobRequest) {
+        return courseJobService.start(accountPrincipal.getUserId(), jobRequest.getRequestId().toString(), null);
     }
 
     @PostMapping("/{id}/retry")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public CourseJob retry(@AuthenticationPrincipal AccountPrincipal account, @PathVariable long id,
-            @Valid @RequestBody JobRequest request) {
-        return jobs.start(account.getUserId(), request.getRequestId().toString(), id);
+    public CourseJob retry(@AuthenticationPrincipal AccountPrincipal accountPrincipal, @PathVariable long id,
+            @Valid @RequestBody JobRequest jobRequest) {
+        return courseJobService.start(accountPrincipal.getUserId(), jobRequest.getRequestId().toString(), id);
     }
 
     @GetMapping("/latest")
-    public ResponseEntity<CourseJob> latest(@AuthenticationPrincipal AccountPrincipal account) {
-        return jobs.latest(account.getUserId()).map(ResponseEntity::ok)
+    public ResponseEntity<CourseJob> latest(@AuthenticationPrincipal AccountPrincipal accountPrincipal) {
+        return courseJobService.latest(accountPrincipal.getUserId()).map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
     @GetMapping("/{id}")
-    public CourseJob get(@AuthenticationPrincipal AccountPrincipal account, @PathVariable long id) {
-        return jobs.get(account.getUserId(), id);
+    public CourseJob get(@AuthenticationPrincipal AccountPrincipal accountPrincipal, @PathVariable long id) {
+        return courseJobService.get(accountPrincipal.getUserId(), id);
     }
 
     public static class JobRequest {

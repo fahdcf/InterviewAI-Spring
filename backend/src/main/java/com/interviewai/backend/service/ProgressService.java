@@ -33,76 +33,80 @@ import java.util.Map;
 public class ProgressService {
 
     private static final List<String> ANSWERED = List.of("COMPLETED", "INCORRECT");
-    private final ProgressRepository progress;
-    private final QuestionRepository questions;
-    private final ChapterRepository chapters;
-    private final CourseRepository courses;
-    private final GoalRepository goals;
-    private final AccountService accounts;
+    private final ProgressRepository progressRepository;
+    private final QuestionRepository questionRepository;
+    private final ChapterRepository chapterRepository;
+    private final CourseRepository courseRepository;
+    private final GoalRepository goalRepository;
+    private final AccountService accountService;
     private final Clock clock;
 
-    public ProgressService(ProgressRepository progress, QuestionRepository questions, ChapterRepository chapters,
-            CourseRepository courses, GoalRepository goals, AccountService accounts, Clock clock) {
-        this.progress = progress;
-        this.questions = questions;
-        this.chapters = chapters;
-        this.courses = courses;
-        this.goals = goals;
-        this.accounts = accounts;
+    public ProgressService(ProgressRepository progressRepository, QuestionRepository questionRepository,
+            ChapterRepository chapterRepository,
+            CourseRepository courseRepository, GoalRepository goalRepository, AccountService accountService, Clock clock) {
+        this.progressRepository = progressRepository;
+        this.questionRepository = questionRepository;
+        this.chapterRepository = chapterRepository;
+        this.courseRepository = courseRepository;
+        this.goalRepository = goalRepository;
+        this.accountService = accountService;
         this.clock = clock;
     }
 
     @Transactional(readOnly = true)
     public ProgressSummary summary(int userId) {
         LocalDate today = LocalDate.now(clock);
-        int answered = questions.countByChapterCourseUserIdAndStatusIn(userId, ANSWERED);
-        return new ProgressSummary(progress.findTotalXp(userId),
-                DashboardService.calculateStreak(DashboardService.activityDates(userId, progress, clock), today),
-                answered, questions.countByChapterCourseUserIdAndStatus(userId, "COMPLETED"), chapters.countByCourseUserIdAndStatus(userId, "COMPLETED"),
-                courses.countByUserId(userId), estimateTime(userId, answered), recentXp(userId, today));
+        int answered = questionRepository.countByChapterCourseUserIdAndStatusIn(userId, ANSWERED);
+        return new ProgressSummary(progressRepository.findTotalXp(userId),
+                DashboardService.calculateStreak(DashboardService.activityDates(userId, progressRepository, clock), today),
+                answered, questionRepository.countByChapterCourseUserIdAndStatus(userId, "COMPLETED"),
+                chapterRepository.countByCourseUserIdAndStatus(userId, "COMPLETED"),
+                courseRepository.countByUserId(userId), estimateTime(userId, answered), recentXp(userId, today));
     }
 
     @PreAuthorize("isAuthenticated()")
     public List<LeaderboardEntry> leaderboard() {
-        return progress.leaderboard(PageRequest.of(0, 20));
+        return progressRepository.leaderboard(PageRequest.of(0, 20));
     }
 
     @Transactional(readOnly = true)
     public List<GoalResponse> goals(int userId) {
-        List<GoalResponse> result = new ArrayList<>();
-        for (UserGoal goal : goals.findByUserIdAndActiveTrueOrderByCreatedAtAscIdAsc(userId)) {
+        List<GoalResponse> goalResponses = new ArrayList<>();
+        for (UserGoal goal : goalRepository.findByUserIdAndActiveTrueOrderByCreatedAtAscIdAsc(userId)) {
             long current = metric(userId, goal.getType());
             if (!"STREAK".equals(goal.getType())) {
                 current = Math.max(0, current - goal.getStartValue());
             }
-            result.add(new GoalResponse(goal.getId(), goal.getName(), goal.getType(), goal.getTarget(),
+            goalResponses.add(new GoalResponse(goal.getId(), goal.getName(), goal.getType(), goal.getTarget(),
                     goal.getStartValue(), current));
         }
-        return result;
+        return goalResponses;
     }
 
     @Transactional
-    public void addGoal(int userId, GoalRequest goal) {
-        accounts.lockActiveAccount(userId);
-        goals.save(new UserGoal(userId, goal.name().strip(), goal.type(), goal.target(), baseline(userId, goal.type())));
+    public void addGoal(int userId, GoalRequest goalRequest) {
+        accountService.lockActiveAccount(userId);
+        goalRepository.save(new UserGoal(userId, goalRequest.name().strip(), goalRequest.type(),
+                goalRequest.target(), baseline(userId, goalRequest.type())));
     }
 
     @Transactional
-    public void updateGoal(int userId, int id, GoalRequest goal) {
-        accounts.lockActiveAccount(userId);
+    public void updateGoal(int userId, int id, GoalRequest goalRequest) {
+        accountService.lockActiveAccount(userId);
         UserGoal existing = findActiveGoal(userId, id);
-        int startValue = existing.getType().equals(goal.type()) ? existing.getStartValue() : baseline(userId, goal.type());
-        existing.update(goal.name().strip(), goal.type(), goal.target(), startValue);
+        int startValue = existing.getType().equals(goalRequest.type())
+                ? existing.getStartValue() : baseline(userId, goalRequest.type());
+        existing.update(goalRequest.name().strip(), goalRequest.type(), goalRequest.target(), startValue);
     }
 
     @Transactional
     public void removeGoal(int userId, int id) {
-        accounts.lockActiveAccount(userId);
+        accountService.lockActiveAccount(userId);
         findActiveGoal(userId, id).deactivate();
     }
 
     private UserGoal findActiveGoal(int userId, int id) {
-        return goals.findByUserIdAndIdAndActiveTrue(userId, id)
+        return goalRepository.findByUserIdAndIdAndActiveTrue(userId, id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Goal unavailable."));
     }
 
@@ -114,18 +118,18 @@ public class ProgressService {
     private long metric(int userId, String type) {
         LocalDate today = LocalDate.now(clock);
         return switch (type) {
-            case "QUESTIONS" -> questions.countByChapterCourseUserIdAndStatusIn(userId, ANSWERED);
-            case "XP" -> progress.findTotalXp(userId);
-            case "CHAPTERS" -> chapters.countCompletedSince(userId, utcStart(today.withDayOfMonth(1)));
-            case "TIME" -> estimateTime(userId, questions.countByChapterCourseUserIdAndStatusIn(userId, ANSWERED));
-            case "COURSES" -> courses.countByUserId(userId);
-            case "STREAK" -> DashboardService.calculateStreak(DashboardService.activityDates(userId, progress, clock), today);
+            case "QUESTIONS" -> questionRepository.countByChapterCourseUserIdAndStatusIn(userId, ANSWERED);
+            case "XP" -> progressRepository.findTotalXp(userId);
+            case "CHAPTERS" -> chapterRepository.countCompletedSince(userId, utcStart(today.withDayOfMonth(1)));
+            case "TIME" -> estimateTime(userId, questionRepository.countByChapterCourseUserIdAndStatusIn(userId, ANSWERED));
+            case "COURSES" -> courseRepository.countByUserId(userId);
+            case "STREAK" -> DashboardService.calculateStreak(DashboardService.activityDates(userId, progressRepository, clock), today);
             default -> 0;
         };
     }
 
     private long estimateTime(int userId, int answered) {
-        return answered * 2L + progress.countByUserIdAndXpGreaterThan(userId, 0) * 15L;
+        return answered * 2L + progressRepository.countByUserIdAndXpGreaterThan(userId, 0) * 15L;
     }
 
     private List<DailyXp> recentXp(int userId, LocalDate today) {
@@ -134,14 +138,14 @@ public class ProgressService {
         for (int day = 0; day < 7; day++) {
             totals.put(firstDay.plusDays(day), 0L);
         }
-        for (ProgressEvent event : progress.findRecentEvents(userId, utcStart(firstDay))) {
+        for (ProgressEvent event : progressRepository.findRecentEvents(userId, utcStart(firstDay))) {
             LocalDate localDate = event.getLastUpdated().atOffset(ZoneOffset.UTC)
                     .atZoneSameInstant(clock.getZone()).toLocalDate();
             totals.computeIfPresent(localDate, (date, xp) -> xp + event.getXp());
         }
-        List<DailyXp> recent = new ArrayList<>();
-        totals.forEach((date, xp) -> recent.add(new DailyXp(date.toString(), xp)));
-        return recent;
+        List<DailyXp> recentDailyXp = new ArrayList<>();
+        totals.forEach((date, xp) -> recentDailyXp.add(new DailyXp(date.toString(), xp)));
+        return recentDailyXp;
     }
 
     private LocalDateTime utcStart(LocalDate day) {

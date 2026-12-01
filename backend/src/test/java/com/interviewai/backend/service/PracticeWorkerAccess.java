@@ -7,7 +7,7 @@ public final class PracticeWorkerAccess {
     private PracticeWorkerAccess() {
     }
 
-    public static void completeGrading(PracticeService service, AnswerAttempt attempt, AnswerGrade grade) {
-        service.completeGrading(attempt, grade);
+    public static void completeGrading(PracticeService practiceService, AnswerAttempt attempt, AnswerGrade answerGrade) {
+        practiceService.completeGrading(attempt, answerGrade);
     }
 }

@@ -34,10 +34,10 @@ import java.util.function.Consumer;
 
 public class AdminController extends ScreenController {
 
-    private final AccountSummary account;
-    private final AdminApi api;
-    private final AuthApi auth;
-    private final DesktopNavigator navigator;
+    private final AccountSummary accountSummary;
+    private final AdminApi adminApi;
+    private final AuthApi authApi;
+    private final DesktopNavigator desktopNavigator;
     private final Executor executor;
 
     @FXML private BorderPane page;
@@ -70,25 +70,25 @@ public class AdminController extends ScreenController {
     private int userPage;
     private int coursePage;
 
-    public AdminController(AccountSummary account, AdminApi api, AuthApi auth,
-            DesktopNavigator navigator, Executor executor) {
-        this.account = account;
-        this.api = api;
-        this.auth = auth;
-        this.navigator = navigator;
+    public AdminController(AccountSummary accountSummary, AdminApi adminApi, AuthApi authApi,
+            DesktopNavigator desktopNavigator, Executor executor) {
+        this.accountSummary = accountSummary;
+        this.adminApi = adminApi;
+        this.authApi = authApi;
+        this.desktopNavigator = desktopNavigator;
         this.executor = executor;
     }
 
     @FXML
     private void initialize() {
-        welcome.setText("Administration · " + account.getUsername());
-        if (!account.canManageUsers()) {
+        welcome.setText("Administration · " + accountSummary.getUsername());
+        if (!accountSummary.canManageUsers()) {
             tabs.getTabs().remove(userTab);
         }
-        if (!account.canManageCourses()) {
+        if (!accountSummary.canManageCourses()) {
             tabs.getTabs().remove(courseTab);
         }
-        if (!account.canViewAnalytics()) {
+        if (!accountSummary.canViewAnalytics()) {
             tabs.getTabs().remove(overviewTab);
         }
         statusFilter.getItems().setAll("All", "ACTIVE", "SUSPENDED");
@@ -99,20 +99,20 @@ public class AdminController extends ScreenController {
         courseFilter.getSelectionModel().selectFirst();
         users.setCellFactory(list -> new ListCell<>() {
             @Override
-            protected void updateItem(User user, boolean empty) {
-                super.updateItem(user, empty);
-                setText(empty || user == null ? null : user.username() + (user.active() ? "" : " (suspended)"));
+            protected void updateItem(User adminUser, boolean empty) {
+                super.updateItem(adminUser, empty);
+                setText(empty || adminUser == null ? null : adminUser.username() + (adminUser.active() ? "" : " (suspended)"));
             }
         });
         courses.setCellFactory(list -> new ListCell<>() {
             @Override
-            protected void updateItem(Course course, boolean empty) {
-                super.updateItem(course, empty);
-                setText(empty || course == null ? null : course.title() + "  ·  " + course.status());
+            protected void updateItem(Course adminCourse, boolean empty) {
+                super.updateItem(adminCourse, empty);
+                setText(empty || adminCourse == null ? null : adminCourse.title() + "  ·  " + adminCourse.status());
             }
         });
-        users.getSelectionModel().selectedItemProperty().addListener((observable, old, user) -> showUser(user));
-        courses.getSelectionModel().selectedItemProperty().addListener((observable, old, course) -> showCourse(course));
+        users.getSelectionModel().selectedItemProperty().addListener((observable, previousAdminUser, adminUser) -> showUser(adminUser));
+        courses.getSelectionModel().selectedItemProperty().addListener((observable, previousAdminCourse, adminCourse) -> showCourse(adminCourse));
         tabs.getSelectionModel().selectedItemProperty().addListener((observable, old, tab) -> refresh());
         refresh();
     }
@@ -121,7 +121,7 @@ public class AdminController extends ScreenController {
     private void refresh() {
         Tab tab = tabs.getSelectionModel().getSelectedItem();
         if (tab == overviewTab) {
-            run("Loading overview…", api::overview, this::showOverview);
+            run("Loading overview…", adminApi::overview, this::showOverview);
         } else if (tab == userTab) {
             loadUsers(userPage);
         } else if (tab == courseTab) {
@@ -140,59 +140,60 @@ public class AdminController extends ScreenController {
         String search = userSearch.getText();
         String filter = value(statusFilter);
         String role = value(roleFilter);
-        run("Loading users…", () -> new UsersAndRoles(api.users(search, filter, role, requestedPage), api.roles()), result -> {
-            userPage = result.users().page();
-            users.getItems().setAll(result.users().items());
+        run("Loading users…", () -> new UsersAndRoles(adminApi.users(search, filter, role, requestedPage), adminApi.roles()),
+                usersAndRoles -> {
+            userPage = usersAndRoles.users().page();
+            users.getItems().setAll(usersAndRoles.users().items());
             roleFilter.getItems().setAll("All");
-            roleFilter.getItems().addAll(result.roles());
+            roleFilter.getItems().addAll(usersAndRoles.roles());
             roleFilter.setValue(role.isEmpty() ? "All" : role);
-            userRole.getItems().setAll(account.isSuperAdmin() ? result.roles() : List.of("CANDIDATE"));
+            userRole.getItems().setAll(accountSummary.isSuperAdmin() ? usersAndRoles.roles() : List.of("CANDIDATE"));
             userPrevious.setDisable(userPage == 0);
-            userNext.setDisable((userPage + 1) * 20 >= result.users().total());
-            status.setText(result.users().total() + " users matching the search.");
+            userNext.setDisable((userPage + 1) * 20 >= usersAndRoles.users().total());
+            status.setText(usersAndRoles.users().total() + " users matching the search.");
         });
     }
 
-    private void showUser(User user) {
-        if (user == null) {
+    private void showUser(User adminUser) {
+        if (adminUser == null) {
             userDetails.setText("Select a user.");
             userEmail.clear();
             userRole.setValue(null);
             return;
         }
         userDetails.setText(String.format("%s · %s%n%,d XP · %d courses%nJoined %s%nRoles: %s",
-                user.username(), user.active() ? "Active" : "Suspended", user.xp(),
-                user.courseCount(), user.joined(), String.join(", ", user.roles())));
-        userEmail.setText(user.email() == null ? "" : user.email());
-        userRole.setValue(user.roles().size() == 1 ? user.roles().getFirst() : null);
+                adminUser.username(), adminUser.active() ? "Active" : "Suspended", adminUser.xp(),
+                adminUser.courseCount(), adminUser.joined(), String.join(", ", adminUser.roles())));
+        userEmail.setText(adminUser.email() == null ? "" : adminUser.email());
+        userRole.setValue(adminUser.roles().size() == 1 ? adminUser.roles().getFirst() : null);
     }
 
     @FXML
     private void saveUser() {
-        User user = selectedUser();
-        if (user == null) {
+        User adminUser = selectedUser();
+        if (adminUser == null) {
             return;
         }
         Map<String, Object> change = new HashMap<>();
         change.put("email", userEmail.getText().strip());
         String role = userRole.getValue();
-        if (role != null && !user.roles().equals(List.of(role))) {
+        if (role != null && !adminUser.roles().equals(List.of(role))) {
             change.put("role", role);
         }
         run("Saving user…", () -> {
-            api.updateUser(user.id(), change);
+            adminApi.updateUser(adminUser.id(), change);
             return null;
         }, result -> refresh());
     }
 
     @FXML
     private void toggleUser() {
-        User user = selectedUser();
-        if (user == null || !confirm((user.active() ? "Suspend " : "Activate ") + user.username() + "?")) {
+        User adminUser = selectedUser();
+        if (adminUser == null || !confirm((adminUser.active() ? "Suspend " : "Activate ") + adminUser.username() + "?")) {
             return;
         }
         run("Updating user access…", () -> {
-            api.updateUser(user.id(), Map.of("active", !user.active()));
+            adminApi.updateUser(adminUser.id(), Map.of("active", !adminUser.active()));
             return null;
         }, result -> refresh());
     }
@@ -203,22 +204,22 @@ public class AdminController extends ScreenController {
     private void resetProgress() { reset(true); }
 
     private void reset(boolean all) {
-        User user = selectedUser();
-        if (user == null || !confirm("Reset " + (all ? "lesson progress and XP" : "XP") + " for " + user.username() + "?")) {
+        User adminUser = selectedUser();
+        if (adminUser == null || !confirm("Reset " + (all ? "lesson progress and XP" : "XP") + " for " + adminUser.username() + "?")) {
             return;
         }
         run("Resetting progress…", () -> {
-            api.reset(user.id(), all);
+            adminApi.reset(adminUser.id(), all);
             return null;
         }, result -> refresh());
     }
 
     private User selectedUser() {
-        User user = users.getSelectionModel().getSelectedItem();
-        if (user == null) {
+        User adminUser = users.getSelectionModel().getSelectedItem();
+        if (adminUser == null) {
             status.setText("Select a user.");
         }
-        return user;
+        return adminUser;
     }
 
     @FXML
@@ -231,68 +232,72 @@ public class AdminController extends ScreenController {
     private void loadCourses(int requestedPage) {
         String search = courseSearch.getText();
         String filter = value(courseFilter);
-        run("Loading courses…", () -> api.courses(search, filter, requestedPage), result -> {
-            coursePage = result.page();
-            courses.getItems().setAll(result.items());
+        run("Loading courses…", () -> adminApi.courses(search, filter, requestedPage), loadedCoursePage -> {
+            coursePage = loadedCoursePage.page();
+            courses.getItems().setAll(loadedCoursePage.items());
             coursePrevious.setDisable(coursePage == 0);
-            courseNext.setDisable((coursePage + 1) * 20 >= result.total());
-            status.setText(result.total() + " courses matching the search.");
+            courseNext.setDisable((coursePage + 1) * 20 >= loadedCoursePage.total());
+            status.setText(loadedCoursePage.total() + " courses matching the search.");
         });
     }
 
-    private void showCourse(Course course) {
-        if (course == null) {
+    private void showCourse(Course adminCourse) {
+        if (adminCourse == null) {
             courseDetails.setText("Select a course.");
             return;
         }
         courseDetails.setText(String.format("%s%nOwner: %s%nStatus: %s%n%d of %d chapters completed · %d questions%nCreated %s",
-                course.title(), course.owner(), course.status(), course.completedChapters(), course.chapters(),
-                course.questions(), course.created()));
+                adminCourse.title(), adminCourse.owner(), adminCourse.status(),
+                adminCourse.completedChapters(), adminCourse.chapters(),
+                adminCourse.questions(), adminCourse.created()));
     }
 
     @FXML
     private void archiveCourse() {
-        Course course = selectedCourse();
-        if (course == null) {
+        Course adminCourse = selectedCourse();
+        if (adminCourse == null) {
             return;
         }
         run("Updating course status…", () -> {
-            api.archiveCourse(course.id(), !"ARCHIVED".equals(course.status()));
+            adminApi.archiveCourse(adminCourse.id(), !"ARCHIVED".equals(adminCourse.status()));
             return null;
         }, result -> refresh());
     }
 
     @FXML
     private void deleteCourse() {
-        Course course = selectedCourse();
-        if (course == null || !confirm("Permanently delete " + course.title() + "?")) {
+        Course adminCourse = selectedCourse();
+        if (adminCourse == null || !confirm("Permanently delete " + adminCourse.title() + "?")) {
             return;
         }
         run("Deleting course…", () -> {
-            api.deleteCourse(course.id());
+            adminApi.deleteCourse(adminCourse.id());
             return null;
         }, result -> refresh());
     }
 
     private Course selectedCourse() {
-        Course course = courses.getSelectionModel().getSelectedItem();
-        if (course == null) {
+        Course adminCourse = courses.getSelectionModel().getSelectedItem();
+        if (adminCourse == null) {
             status.setText("Select a course.");
         }
-        return course;
+        return adminCourse;
     }
 
-    private void showOverview(AdminApi.Overview summary) {
+    private void showOverview(AdminApi.Overview adminOverview) {
         overview.setText(String.format(
                 "%d users (%d active)   ·   %d courses (%d completed)%n"
                         + "%d chapters completed   ·   %d questions%n%d answered questions   ·   %,.1f average XP%n"
                         + "Sign-ups — today %d, last 7 days %d, this month %d",
-                summary.users(), summary.activeUsers(), summary.courses(), summary.completedCourses(),
-                summary.completedChapters(), summary.questions(), summary.answeredQuestions(), summary.averageXp(), summary.dailySignups(),
-                summary.weeklySignups(), summary.monthlySignups()));
-        trends.getData().setAll(List.of(series("Sign-ups", summary.signupTrend()), series("Active learners", summary.usageTrend())));
-        showPie(interviewTypes, summary.interviewTypes());
-        showPie(languages, summary.languages());
+                adminOverview.users(), adminOverview.activeUsers(),
+                   adminOverview.courses(), adminOverview.completedCourses(),
+                adminOverview.completedChapters(), adminOverview.questions(),
+                adminOverview.answeredQuestions(), adminOverview.averageXp(), adminOverview.dailySignups(),
+                adminOverview.weeklySignups(), adminOverview.monthlySignups()));
+        trends.getData().setAll(List.of(series("Sign-ups", adminOverview.signupTrend()),
+                series("Active learners", adminOverview.usageTrend())));
+        showPie(interviewTypes, adminOverview.interviewTypes());
+        showPie(languages, adminOverview.languages());
         status.setText("");
     }
 
@@ -309,12 +314,12 @@ public class AdminController extends ScreenController {
     }
 
     @FXML
-    private void profile() { navigator.showProfile(account); }
+    private void profile() { desktopNavigator.showProfile(accountSummary); }
 
     @FXML
     private void logout() {
-        auth.logout();
-        navigator.showLogin("You signed out.");
+        authApi.logout();
+        desktopNavigator.showLogin("You signed out.");
     }
 
     private boolean confirm(String message) {
@@ -341,7 +346,7 @@ public class AdminController extends ScreenController {
         task.setOnFailed(event -> {
             page.setDisable(false);
             if (task.getException() instanceof ApiException error && error.getStatus() == 401) {
-                navigator.showLogin("Sign in again to continue.");
+                desktopNavigator.showLogin("Sign in again to continue.");
                 return;
             }
             status.setText(task.getException() instanceof ApiException error

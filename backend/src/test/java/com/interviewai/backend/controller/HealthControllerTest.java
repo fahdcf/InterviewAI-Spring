@@ -32,18 +32,18 @@ class HealthControllerTest {
     private ObjectMapper objectMapper;
 
     @Autowired
-    private RequestMappingHandlerMapping routes;
+    private RequestMappingHandlerMapping requestMappingHandlerMapping;
 
     @Test
     void openApiDescribesEveryControllerRouteAndSecurityBoundary() throws Exception {
-        try (HttpClient client = HttpClient.newHttpClient()) {
-            HttpResponse<String> response = client.send(HttpRequest.newBuilder(
+        try (HttpClient httpClient = HttpClient.newHttpClient()) {
+            HttpResponse<String> response = httpClient.send(HttpRequest.newBuilder(
                     URI.create("http://127.0.0.1:" + port + "/v3/api-docs")).GET().build(),
                     HttpResponse.BodyHandlers.ofString());
             assertEquals(200, response.statusCode(), response.body());
             JsonNode api = objectMapper.readTree(response.body());
             JsonNode paths = api.path("paths");
-            routes.getHandlerMethods().forEach((mapping, handler) -> {
+            requestMappingHandlerMapping.getHandlerMethods().forEach((mapping, handler) -> {
                 for (String path : mapping.getPatternValues()) {
                     if (path.startsWith("/api/v1/")) {
                         mapping.getMethodsCondition().getMethods().forEach(method ->
@@ -74,8 +74,8 @@ class HealthControllerTest {
         URI url = URI.create("http://127.0.0.1:" + port + "/api/v1/health");
         HttpRequest request = HttpRequest.newBuilder(url).GET().build();
 
-        try (HttpClient client = HttpClient.newHttpClient()) {
-            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        try (HttpClient httpClient = HttpClient.newHttpClient()) {
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
 
             assertEquals(200, response.statusCode());
             assertEquals("UP", objectMapper.readTree(response.body()).path("status").asText());

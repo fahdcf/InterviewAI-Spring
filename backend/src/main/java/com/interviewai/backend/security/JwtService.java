@@ -25,8 +25,8 @@ import java.util.Base64;
 public class JwtService {
 
     private static final String CREDENTIAL_VERSION = "credential_version";
-    private final JwtEncoder encoder;
-    private final NimbusJwtDecoder decoder;
+    private final JwtEncoder jwtEncoder;
+    private final NimbusJwtDecoder nimbusJwtDecoder;
     private final String issuer;
     private final Duration lifetime;
 
@@ -46,27 +46,27 @@ public class JwtService {
             throw new IllegalStateException("Set a JWT issuer and a positive expiration in minutes.");
         }
         SecretKey signingKey = new SecretKeySpec(key, "HmacSHA256");
-        this.encoder = new NimbusJwtEncoder(new ImmutableSecret<>(signingKey));
-        this.decoder = NimbusJwtDecoder.withSecretKey(signingKey).macAlgorithm(MacAlgorithm.HS256).build();
-        this.decoder.setJwtValidator(new JwtTimestampValidator(Duration.ZERO));
+        this.jwtEncoder = new NimbusJwtEncoder(new ImmutableSecret<>(signingKey));
+        this.nimbusJwtDecoder = NimbusJwtDecoder.withSecretKey(signingKey).macAlgorithm(MacAlgorithm.HS256).build();
+        this.nimbusJwtDecoder.setJwtValidator(new JwtTimestampValidator(Duration.ZERO));
         this.issuer = issuer;
         this.lifetime = Duration.ofMinutes(expirationMinutes);
     }
 
-    public Jwt issue(AccountPrincipal account) {
+    public Jwt issue(AccountPrincipal accountPrincipal) {
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(issuer)
-                .subject(Integer.toString(account.getUserId()))
+                .subject(Integer.toString(accountPrincipal.getUserId()))
                 .issuedAt(now)
                 .expiresAt(now.plus(lifetime))
-                .claim(CREDENTIAL_VERSION, account.getCredentialVersion())
+                .claim(CREDENTIAL_VERSION, accountPrincipal.getCredentialVersion())
                 .build();
-        return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims));
+        return jwtEncoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims));
     }
 
     public TokenClaims validate(String token) {
-        Jwt jwt = decoder.decode(token);
+        Jwt jwt = nimbusJwtDecoder.decode(token);
         Instant issuedAt = jwt.getIssuedAt();
         Instant expiresAt = jwt.getExpiresAt();
         Instant now = Instant.now();

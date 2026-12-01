@@ -15,14 +15,14 @@ import java.time.format.DateTimeParseException;
 @Component
 public class ProviderHttpClient {
 
-    private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
+    private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
 
     public HttpResponse<String> send(HttpRequest request) throws IOException, InterruptedException {
         HttpResponse<String> response;
         try {
-            response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
         } catch (IOException transientFailure) {
-            return client.send(request, HttpResponse.BodyHandlers.ofString());
+            return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
         }
         if (response.statusCode() != 429 && response.statusCode() < 500) {
             return response;
@@ -33,7 +33,7 @@ public class ProviderHttpClient {
             return response;
         }
         Thread.sleep(delay);
-        return client.send(request, HttpResponse.BodyHandlers.ofString());
+        return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     private long retryDelayMillis(HttpResponse<?> response) {

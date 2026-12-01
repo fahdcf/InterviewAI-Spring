@@ -27,73 +27,73 @@ import java.util.List;
 @RequestMapping("/api/v1/admin")
 public class AdminController {
 
-    private final AdminService admin;
+    private final AdminService adminService;
 
-    public AdminController(AdminService admin) {
-        this.admin = admin;
+    public AdminController(AdminService adminService) {
+        this.adminService = adminService;
     }
 
     @GetMapping("/users")
     public AdminPage<AdminUser> users(@RequestParam(defaultValue = "") String search,
             @RequestParam(defaultValue = "") String status, @RequestParam(defaultValue = "") String role,
             @RequestParam(defaultValue = "0") int page) {
-        return admin.users(search, status, role, page);
+        return adminService.users(search, status, role, page);
     }
 
     @GetMapping("/users/roles")
     public List<String> roles() {
-        return admin.roles();
+        return adminService.roles();
     }
 
     @GetMapping("/users/{id}")
     public AdminUser user(@PathVariable int id) {
-        return admin.user(id);
+        return adminService.user(id);
     }
 
     @PatchMapping("/users/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void editUser(@PathVariable int id, @Valid @RequestBody UserEdit request) {
-        admin.editUser(id, request.email(), request.role(), request.active());
+    public void editUser(@PathVariable int id, @Valid @RequestBody UserEdit userEdit) {
+        adminService.editUser(id, userEdit.email(), userEdit.role(), userEdit.active());
     }
 
     @PostMapping("/users/{id}/xp-reset")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void resetXp(@PathVariable int id) {
-        admin.reset(id, false);
+        adminService.reset(id, false);
     }
 
     @PostMapping("/users/{id}/progress-reset")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void resetProgress(@PathVariable int id) {
-        admin.reset(id, true);
+        adminService.reset(id, true);
     }
 
     @GetMapping("/courses")
     public AdminPage<AdminCourse> courses(@RequestParam(defaultValue = "") String search,
             @RequestParam(defaultValue = "") String status, @RequestParam(defaultValue = "0") int page) {
-        return admin.courses(search, status, page);
+        return adminService.courses(search, status, page);
     }
 
     @GetMapping("/courses/{id}")
     public AdminCourse course(@PathVariable int id) {
-        return admin.course(id);
+        return adminService.course(id);
     }
 
     @PatchMapping("/courses/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void editCourse(@PathVariable int id, @Valid @RequestBody CourseStatus status) {
-        admin.changeCourse(id, status.status());
+    public void editCourse(@PathVariable int id, @Valid @RequestBody CourseStatus courseStatus) {
+        adminService.changeCourse(id, courseStatus.status());
     }
 
     @DeleteMapping("/courses/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteCourse(@PathVariable int id) {
-        admin.deleteCourse(id);
+        adminService.deleteCourse(id);
     }
 
     @GetMapping({"/overview", "/analytics"})
     public AdminOverview overview() {
-        return admin.overview();
+        return adminService.overview();
     }
 
     public record UserEdit(@Email @Size(max = 255) String email, @Size(max = 50) String role, Boolean active) {

@@ -17,53 +17,55 @@ import org.springframework.web.server.ResponseStatusException;
 @PreAuthorize("isAuthenticated() and principal.userId == #userId")
 public class ProfileService {
 
-    private final AccountRepository repository;
-    private final AccountService accounts;
-    private final AccountPasswordEncoder passwords;
-    private final ProgressRepository progress;
-    private final FeedbackRepository feedback;
-    private final CourseRepository courses;
+    private final AccountRepository accountRepository;
+    private final AccountService accountService;
+    private final AccountPasswordEncoder accountPasswordEncoder;
+    private final ProgressRepository progressRepository;
+    private final FeedbackRepository feedbackRepository;
+    private final CourseRepository courseRepository;
 
-    public ProfileService(AccountRepository repository, AccountService accounts, AccountPasswordEncoder passwords,
-            ProgressRepository progress, FeedbackRepository feedback, CourseRepository courses) {
-        this.repository = repository;
-        this.accounts = accounts;
-        this.passwords = passwords;
-        this.progress = progress;
-        this.feedback = feedback;
-        this.courses = courses;
+    public ProfileService(AccountRepository accountRepository, AccountService accountService,
+            AccountPasswordEncoder accountPasswordEncoder,
+            ProgressRepository progressRepository, FeedbackRepository feedbackRepository,
+                   CourseRepository courseRepository) {
+        this.accountRepository = accountRepository;
+        this.accountService = accountService;
+        this.accountPasswordEncoder = accountPasswordEncoder;
+        this.progressRepository = progressRepository;
+        this.feedbackRepository = feedbackRepository;
+        this.courseRepository = courseRepository;
     }
 
     @Transactional
     public AccountResponse rename(int userId, String username) {
-        accounts.lockActiveAccount(userId).rename(username.strip());
-        return accounts.getActiveAccount(userId);
+        accountService.lockActiveAccount(userId).rename(username.strip());
+        return accountService.getActiveAccount(userId);
     }
 
     @Transactional
     public void changePassword(int userId, String oldPassword, String newPassword) {
         UserAccount account = verifyPassword(userId, oldPassword);
-        if (!passwords.fitsBcrypt(newPassword)) {
+        if (!accountPasswordEncoder.fitsBcrypt(newPassword)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use a shorter password.");
         }
-        account.changePassword(passwords.encode(newPassword));
+        account.changePassword(accountPasswordEncoder.encode(newPassword));
     }
 
     @Transactional
     public void deleteAccount(int userId, String password) {
         verifyPassword(userId, password);
-        if (accounts.getActiveAccount(userId).isAdministrator()) {
+        if (accountService.getActiveAccount(userId).isAdministrator()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Administrator account deletion is unavailable.");
         }
-        progress.deleteForUser(userId);
-        feedback.deleteByUserOrOwnedCourse(userId);
-        courses.deleteByOwner(userId);
-        repository.deleteById(userId);
+        progressRepository.deleteForUser(userId);
+        feedbackRepository.deleteByUserOrOwnedCourse(userId);
+        courseRepository.deleteByOwner(userId);
+        accountRepository.deleteById(userId);
     }
 
     private UserAccount verifyPassword(int userId, String password) {
-        UserAccount account = accounts.lockActiveAccount(userId);
-        if (!passwords.matches(password, account.getPasswordHash())) {
+        UserAccount account = accountService.lockActiveAccount(userId);
+        if (!accountPasswordEncoder.matches(password, account.getPasswordHash())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The current password is incorrect.");
         }
         return account;

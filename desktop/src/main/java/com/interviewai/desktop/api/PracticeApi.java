@@ -11,10 +11,10 @@ import java.util.UUID;
 
 public class PracticeApi {
 
-    private final ApiClient api;
+    private final ApiClient apiClient;
 
-    public PracticeApi(ApiClient api) {
-        this.api = api;
+    public PracticeApi(ApiClient apiClient) {
+        this.apiClient = apiClient;
     }
 
     public List<PracticeQuestion> questions(int courseId, Integer chapterId, boolean review)
@@ -25,23 +25,23 @@ public class PracticeApi {
         } else {
             path = "/api/v1/chapters/" + chapterId + (review ? "/review" : "/questions");
         }
-        return List.of(api.readJson(path, PracticeQuestion[].class));
+        return List.of(apiClient.readJson(path, PracticeQuestion[].class));
     }
 
     public AttemptResult submit(int questionId, String mode, String answer, boolean skip, UUID requestId)
             throws IOException, InterruptedException {
-        return api.writeJson("POST", "/api/v1/questions/" + questionId + "/attempts",
+        return apiClient.writeJson("POST", "/api/v1/questions/" + questionId + "/attempts",
                 Map.of("mode", mode, "answer", answer, "skip", skip, "requestId", requestId), AttemptResult.class);
     }
 
     public AttemptResult attempt(long id) throws IOException, InterruptedException {
-        return api.readJson("/api/v1/attempts/" + id, AttemptResult.class);
+        return apiClient.readJson("/api/v1/attempts/" + id, AttemptResult.class);
     }
 
     public String explain(int questionId, long attemptId) throws IOException, InterruptedException {
-        Explanation result = api.writeJson("POST", "/api/v1/questions/" + questionId + "/explanations",
+        Explanation explanation = apiClient.writeJson("POST", "/api/v1/questions/" + questionId + "/explanations",
                 Map.of("attemptId", attemptId), Explanation.class, Duration.ofSeconds(35));
-        return result.explanation();
+        return explanation.explanation();
     }
 
     public record Explanation(String explanation) {

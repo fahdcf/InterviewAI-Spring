@@ -88,30 +88,30 @@ class AuthControllerTest {
     }
 
     @LocalServerPort private int port;
-    @Autowired private ObjectMapper json;
-    @Autowired private JdbcTemplate jdbc;
-    @Autowired private SaveGeneratedCourses courseSaver;
+    @Autowired private ObjectMapper objectMapper;
+    @Autowired private JdbcTemplate jdbcTemplate;
+    @Autowired private SaveGeneratedCourses saveGeneratedCourses;
     @Autowired private PracticeService practiceService;
     @Autowired private PracticeRepository practiceRepository;
-    @Autowired private AccountDetailsService identities;
-    @Autowired private AdminService admin;
-    @Autowired private DashboardService dashboard;
-    @Autowired private MockMvc mvc;
+    @Autowired private AccountDetailsService accountDetailsService;
+    @Autowired private AdminService adminService;
+    @Autowired private DashboardService dashboardService;
+    @Autowired private MockMvc mockMvc;
 
     private String accessToken;
-    private HttpClient client;
+    private HttpClient httpClient;
     private String username;
 
     @BeforeEach
     void createClient() {
-        client = HttpClient.newHttpClient();
+        httpClient = HttpClient.newHttpClient();
         username = "candidate-" + UUID.randomUUID();
     }
 
     @AfterEach
     void closeClient() {
         SecurityContextHolder.clearContext();
-        client.close();
+        httpClient.close();
     }
 
     @Test
@@ -121,12 +121,12 @@ class AuthControllerTest {
         HttpResponse<String> registration = post("/auth/register", registration(email));
         assertEquals(201, registration.statusCode(), registration.body());
         assertTrue(registration.headers().allValues("Set-Cookie").isEmpty());
-        assertEquals("CANDIDATE", json.readTree(registration.body()).path("roles").get(0).asText());
+        assertEquals("CANDIDATE", objectMapper.readTree(registration.body()).path("roles").get(0).asText());
         assertTrue(hashFor(username).startsWith("$2a$"));
 
         HttpResponse<String> login = login(email, PASSWORD);
         assertEquals(200, login.statusCode(), login.body());
-        JsonNode credentials = json.readTree(login.body());
+        JsonNode credentials = objectMapper.readTree(login.body());
         assertEquals("Bearer", credentials.path("tokenType").asText());
         assertTrue(java.time.Instant.parse(credentials.path("expiresAt").asText()).isAfter(java.time.Instant.now()));
         assertFalse(accessToken.isBlank());
@@ -139,7 +139,7 @@ class AuthControllerTest {
         HttpResponse<String> current = get("/me");
         assertEquals(200, current.statusCode());
         assertTrue(current.headers().allValues("Set-Cookie").isEmpty());
-        JsonNode emptyDashboard = json.readTree(get("/dashboard").body());
+        JsonNode emptyDashboard = objectMapper.readTree(get("/dashboard").body());
         assertTrue(emptyDashboard.path("courses").isEmpty());
         assertTrue(emptyDashboard.path("activeChapterId").isNull());
         assertEquals(403, get("/admin/users").statusCode());
@@ -161,36 +161,36 @@ class AuthControllerTest {
         int firstCourse = insertCourse(firstUser, "First private course");
         int firstChapter = insertChapter(firstCourse, "First chapter");
         int firstQuestion = addQuestion(firstChapter, "First private question?", "MULTIPLE_CHOICE");
-        try (HttpClient secondClient = HttpClient.newHttpClient()) {
+        try (HttpClient secondHttpClient = HttpClient.newHttpClient()) {
             String secondName = "second-" + UUID.randomUUID();
-            assertEquals(201, secondClient.send(writeRequest("POST", "/auth/register",
+            assertEquals(201, secondHttpClient.send(writeRequest("POST", "/auth/register",
                     Map.of("username", secondName, "password", PASSWORD), null),
                     HttpResponse.BodyHandlers.ofString()).statusCode());
-            HttpResponse<String> signedIn = secondClient.send(writeRequest("POST", "/auth/login",
+            HttpResponse<String> signedIn = secondHttpClient.send(writeRequest("POST", "/auth/login",
                     Map.of("identifier", secondName, "password", PASSWORD), null),
                     HttpResponse.BodyHandlers.ofString());
             assertEquals(200, signedIn.statusCode(), signedIn.body());
-            JsonNode secondLogin = json.readTree(signedIn.body());
+            JsonNode secondLogin = objectMapper.readTree(signedIn.body());
             int secondUser = secondLogin.path("account").path("id").asInt();
             String secondToken = secondLogin.path("accessToken").asText();
             int secondCourse = insertCourse(secondUser, "Second private course");
             int secondChapter = insertChapter(secondCourse, "Second chapter");
             int secondQuestion = addQuestion(secondChapter, "Second private question?", "MULTIPLE_CHOICE");
-            assertEquals(404, secondClient.send(request("/chapters/" + firstChapter + "/questions", secondToken).GET().build(),
+            assertEquals(404, secondHttpClient.send(request("/chapters/" + firstChapter + "/questions", secondToken).GET().build(),
                     HttpResponse.BodyHandlers.ofString()).statusCode());
             assertEquals(404, get("/chapters/" + secondChapter + "/questions").statusCode());
-            CompletableFuture<HttpResponse<String>> firstAnswer = client.sendAsync(writeRequest("POST",
+            CompletableFuture<HttpResponse<String>> firstAnswer = httpClient.sendAsync(writeRequest("POST",
                     "/questions/" + firstQuestion + "/attempts", Map.of("mode", "LESSON", "answer", "Expected",
                             "requestId", UUID.randomUUID().toString()), accessToken), HttpResponse.BodyHandlers.ofString());
-            HttpResponse<String> secondAnswer = secondClient.send(writeRequest("POST",
+            HttpResponse<String> secondAnswer = secondHttpClient.send(writeRequest("POST",
                     "/questions/" + secondQuestion + "/attempts", Map.of("mode", "LESSON", "answer", "Expected",
                             "requestId", UUID.randomUUID().toString()), secondToken), HttpResponse.BodyHandlers.ofString());
             assertEquals(200, firstAnswer.get(5, TimeUnit.SECONDS).statusCode());
             assertEquals(200, secondAnswer.statusCode(), secondAnswer.body());
-            assertEquals(10, json.readTree(get("/progress").body()).path("totalXp").asInt());
-            assertEquals(10, json.readTree(secondClient.send(request("/progress", secondToken).GET().build(),
+            assertEquals(10, objectMapper.readTree(get("/progress").body()).path("totalXp").asInt());
+            assertEquals(10, objectMapper.readTree(secondHttpClient.send(request("/progress", secondToken).GET().build(),
                     HttpResponse.BodyHandlers.ofString()).body()).path("totalXp").asInt());
-            assertEquals(firstUser, json.readTree(get("/me").body()).path("id").asInt());
+            assertEquals(firstUser, objectMapper.readTree(get("/me").body()).path("id").asInt());
         }
     }
 
@@ -213,7 +213,7 @@ class AuthControllerTest {
         assertEquals(401, login(username, "wrong password").statusCode());
         assertEquals(200, login(username, PASSWORD).statusCode());
 
-        jdbc.update("UPDATE users SET is_active = FALSE WHERE username = ?", username);
+        jdbcTemplate.update("UPDATE users SET is_active = FALSE WHERE username = ?", username);
         assertEquals(401, get("/me").statusCode());
         assertEquals(401, login(username, PASSWORD).statusCode());
     }
@@ -223,7 +223,7 @@ class AuthControllerTest {
         byte[] digest = MessageDigest.getInstance("SHA-256")
                 .digest(PASSWORD.getBytes(StandardCharsets.UTF_8));
         String legacyHash = HexFormat.of().formatHex(digest);
-        jdbc.update("INSERT INTO users (username, password_hash) VALUES (?, ?)", username, legacyHash);
+        jdbcTemplate.update("INSERT INTO users (username, password_hash) VALUES (?, ?)", username, legacyHash);
 
         assertEquals(401, login(username, "wrong password").statusCode());
         assertEquals(legacyHash, hashFor(username));
@@ -235,44 +235,44 @@ class AuthControllerTest {
     void migratedAdminRoleIsReturnedAfterLogin() throws Exception {
         HttpResponse<String> created = post("/auth/register", registration(""));
         assertEquals(201, created.statusCode(), created.body());
-        int userId = json.readTree(created.body()).path("id").asInt();
+        int userId = objectMapper.readTree(created.body()).path("id").asInt();
 
-        jdbc.update("""
+        jdbcTemplate.update("""
                 INSERT INTO user_roles (user_id, role_id)
                 SELECT ?, id FROM roles WHERE name = 'SUPER_ADMIN'
                 """, userId);
         HttpResponse<String> login = login(username, PASSWORD);
         assertEquals(200, login.statusCode(), login.body());
-        assertEquals("SUPER_ADMIN", json.readTree(login.body()).path("account").path("roles").get(1).asText());
-        assertTrue(json.readTree(login.body()).path("account").path("administrator").asBoolean());
+        assertEquals("SUPER_ADMIN", objectMapper.readTree(login.body()).path("account").path("roles").get(1).asText());
+        assertTrue(objectMapper.readTree(login.body()).path("account").path("administrator").asBoolean());
     }
 
     @Test
     void accountWithManageUsersPermissionGetsTheLegacyAdminRoutingFlag() throws Exception {
         HttpResponse<String> created = post("/auth/register", registration(""));
         assertEquals(201, created.statusCode(), created.body());
-        int userId = json.readTree(created.body()).path("id").asInt();
+        int userId = objectMapper.readTree(created.body()).path("id").asInt();
         String role = "manager-" + UUID.randomUUID();
-        jdbc.update("INSERT INTO roles (name) VALUES (?)", role);
-        jdbc.update("""
+        jdbcTemplate.update("INSERT INTO roles (name) VALUES (?)", role);
+        jdbcTemplate.update("""
                 INSERT INTO role_permissions (role_id, permission_id)
                 SELECT r.id, p.id FROM roles r CROSS JOIN permissions p
                 WHERE r.name = ? AND p.name = 'manage_users'
                 """, role);
-        jdbc.update("INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = ?",
+        jdbcTemplate.update("INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = ?",
                 userId, role);
 
         HttpResponse<String> login = login(username, PASSWORD);
         assertEquals(200, login.statusCode(), login.body());
-        assertTrue(json.readTree(login.body()).path("account").path("administrator").asBoolean());
+        assertTrue(objectMapper.readTree(login.body()).path("account").path("administrator").asBoolean());
         assertEquals(403, get("/admin/courses").statusCode());
     }
 
     private HttpResponse<String> login(String identifier, String password) throws Exception {
-        HttpResponse<String> response = client.send(writeRequest("POST", "/auth/login",
+        HttpResponse<String> response = httpClient.send(writeRequest("POST", "/auth/login",
                 Map.of("identifier", identifier, "password", password), null), HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() == 200) {
-            accessToken = json.readTree(response.body()).path("accessToken").asText();
+            accessToken = objectMapper.readTree(response.body()).path("accessToken").asText();
         }
         return response;
     }
@@ -290,8 +290,8 @@ class AuthControllerTest {
                 """;
         HttpResponse<String> saved = savePreferences(preferences, null);
         assertEquals(200, saved.statusCode(), saved.body());
-        assertFalse(json.readTree(saved.body()).path("hasCv").asBoolean());
-        assertEquals("Backend interview", json.readTree(get("/me/onboarding").body()).path("description").asText());
+        assertFalse(objectMapper.readTree(saved.body()).path("hasCv").asBoolean());
+        assertEquals("Backend interview", objectMapper.readTree(get("/me/onboarding").body()).path("description").asText());
 
         java.io.ByteArrayOutputStream cv = new java.io.ByteArrayOutputStream();
         try (org.apache.poi.xwpf.usermodel.XWPFDocument document = new org.apache.poi.xwpf.usermodel.XWPFDocument()) {
@@ -300,14 +300,14 @@ class AuthControllerTest {
         }
         HttpResponse<String> uploaded = savePreferences(preferences, cv.toByteArray());
         assertEquals(200, uploaded.statusCode(), uploaded.body());
-        assertTrue(json.readTree(uploaded.body()).path("hasCv").asBoolean());
+        assertTrue(objectMapper.readTree(uploaded.body()).path("hasCv").asBoolean());
         assertFalse(uploaded.body().contains("Synthetic resume"));
         assertEquals(400, savePreferences(preferences, "invalid".getBytes(StandardCharsets.UTF_8)).statusCode());
-        assertTrue(json.readTree(get("/me/onboarding").body()).path("hasCv").asBoolean());
+        assertTrue(objectMapper.readTree(get("/me/onboarding").body()).path("hasCv").asBoolean());
 
         String remove = preferences.strip().replace("}", ",\"removeCv\":true}");
         assertEquals(200, savePreferences(remove, null).statusCode());
-        assertFalse(json.readTree(get("/me/onboarding").body()).path("hasCv").asBoolean());
+        assertFalse(objectMapper.readTree(get("/me/onboarding").body()).path("hasCv").asBoolean());
     }
 
     private HttpResponse<String> savePreferences(String preferences, byte[] cv) throws Exception {
@@ -324,7 +324,7 @@ class AuthControllerTest {
         HttpRequest request = request("/me/onboarding", accessToken)
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .POST(HttpRequest.BodyPublishers.ofByteArrays(parts)).build();
-        return client.send(request, HttpResponse.BodyHandlers.ofString());
+        return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     @Test
@@ -338,12 +338,12 @@ class AuthControllerTest {
                 List.of(new GeneratedChapter(1, "Chapter", "Topics", List.of(validQuestion))));
         GeneratedCourse softSkills = new GeneratedCourse("Soft skills",
                 List.of(new GeneratedChapter(1, "Chapter", "Topics", List.of(invalidQuestion))));
-        assertThrows(DataIntegrityViolationException.class, () -> courseSaver.save(-1, userId, technical, softSkills));
-        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM generated_courses WHERE user_id = ?",
+        assertThrows(DataIntegrityViolationException.class, () -> saveGeneratedCourses.save(-1, userId, technical, softSkills));
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM generated_courses WHERE user_id = ?",
                 Integer.class, userId));
-        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM interview_prep WHERE user_id = ?",
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM interview_prep WHERE user_id = ?",
                 Integer.class, userId));
-        assertTrue(json.readTree(get("/courses").body()).isEmpty());
+        assertTrue(objectMapper.readTree(get("/courses").body()).isEmpty());
     }
 
     @Test
@@ -354,13 +354,13 @@ class AuthControllerTest {
         GeneratedCourse course = new GeneratedCourse("Course",
                 List.of(new GeneratedChapter(1, "Chapter", "Topics", List.of(question))));
 
-        assertThrows(IllegalStateException.class, () -> courseSaver.save(-1, userId, course, course));
+        assertThrows(IllegalStateException.class, () -> saveGeneratedCourses.save(-1, userId, course, course));
 
-        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM generated_courses WHERE user_id = ?",
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM generated_courses WHERE user_id = ?",
                 Integer.class, userId));
-        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM interview_prep WHERE user_id = ?",
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM interview_prep WHERE user_id = ?",
                 Integer.class, userId));
-        assertNull(jdbc.queryForObject("SELECT last_course_id FROM users WHERE id = ?", Integer.class, userId));
+        assertNull(jdbcTemplate.queryForObject("SELECT last_course_id FROM users WHERE id = ?", Integer.class, userId));
     }
 
     @Test
@@ -370,25 +370,25 @@ class AuthControllerTest {
         Map<String, String> request = Map.of("requestId", UUID.randomUUID().toString());
         HttpResponse<String> accepted = post("/course-jobs", request);
         assertEquals(202, accepted.statusCode(), accepted.body());
-        long jobId = json.readTree(accepted.body()).path("id").asLong();
-        JsonNode duplicate = json.readTree(post("/course-jobs", request).body());
+        long jobId = objectMapper.readTree(accepted.body()).path("id").asLong();
+        JsonNode duplicate = objectMapper.readTree(post("/course-jobs", request).body());
         assertEquals(jobId, duplicate.path("id").asLong());
 
         JsonNode result = awaitCourseJob(jobId);
         assertEquals("SUCCEEDED", result.path("status").asText(), result.toString());
         assertEquals(100, result.path("progress").asInt());
-        assertEquals(2, json.readTree(get("/courses").body()).size());
-        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM interview_prep WHERE user_id = ?", Integer.class, userId));
-        assertEquals(960, jdbc.queryForObject("""
+        assertEquals(2, objectMapper.readTree(get("/courses").body()).size());
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM interview_prep WHERE user_id = ?", Integer.class, userId));
+        assertEquals(960, jdbcTemplate.queryForObject("""
                 SELECT COUNT(*) FROM questions q JOIN chapters c ON c.id = q.chapter_id
                 JOIN generated_courses g ON g.id = c.course_id WHERE g.user_id = ?
                 """, Integer.class, userId));
-        assertEquals(jobId, json.readTree(get("/course-jobs/latest").body()).path("id").asLong());
+        assertEquals(jobId, objectMapper.readTree(get("/course-jobs/latest").body()).path("id").asLong());
 
-        int course = json.readTree(get("/courses").body()).get(0).path("id").asInt();
-        int chapter = json.readTree(get("/courses/" + course + "/chapters").body()).get(0).path("id").asInt();
+        int course = objectMapper.readTree(get("/courses").body()).get(0).path("id").asInt();
+        int chapter = objectMapper.readTree(get("/courses/" + course + "/chapters").body()).get(0).path("id").asInt();
         assertEquals(204, saveLocation(course, chapter).statusCode());
-        JsonNode questions = json.readTree(get("/chapters/" + chapter + "/questions").body());
+        JsonNode questions = objectMapper.readTree(get("/chapters/" + chapter + "/questions").body());
         assertEquals(40, questions.size());
         int missedQuestion = questions.get(0).path("id").asInt();
         JsonNode incorrect = answer(missedQuestion, "LESSON", "Second", UUID.randomUUID().toString(), 200);
@@ -404,20 +404,20 @@ class AuthControllerTest {
             }
             assertEquals(10, answered.path("xpAwarded").asInt());
         }
-        JsonNode review = json.readTree(get("/chapters/" + chapter + "/review").body());
+        JsonNode review = objectMapper.readTree(get("/chapters/" + chapter + "/review").body());
         assertEquals(1, review.size());
         assertEquals(missedQuestion, review.get(0).path("id").asInt());
         assertEquals(0, answer(missedQuestion, "REVIEW", "Example", UUID.randomUUID().toString(), 200)
                 .path("xpAwarded").asInt());
-        JsonNode summary = json.readTree(get("/progress").body());
+        JsonNode summary = objectMapper.readTree(get("/progress").body());
         assertEquals(390, summary.path("totalXp").asInt());
         assertEquals(1, summary.path("completedChapters").asInt());
         HttpResponse<String> nextPair = post("/course-jobs", Map.of("requestId", UUID.randomUUID().toString()));
         assertEquals(202, nextPair.statusCode(), nextPair.body());
-        JsonNode secondPair = awaitCourseJob(json.readTree(nextPair.body()).path("id").asLong());
+        JsonNode secondPair = awaitCourseJob(objectMapper.readTree(nextPair.body()).path("id").asLong());
         assertEquals("SUCCEEDED", secondPair.path("status").asText(), secondPair.toString());
-        assertEquals(4, json.readTree(get("/courses").body()).size());
-        assertEquals(2, json.readTree(get("/dashboard").body()).path("pairs").size());
+        assertEquals(4, objectMapper.readTree(get("/courses").body()).size());
+        assertEquals(2, objectMapper.readTree(get("/dashboard").body()).path("pairs").size());
         accessToken = null;
         assertEquals(401, get("/progress").statusCode());
     }
@@ -429,16 +429,16 @@ class AuthControllerTest {
         Map<String, String> request = Map.of("requestId", UUID.randomUUID().toString());
         HttpResponse<String> accepted = post("/course-jobs", request);
         assertEquals(202, accepted.statusCode(), accepted.body());
-        long jobId = json.readTree(accepted.body()).path("id").asLong();
+        long jobId = objectMapper.readTree(accepted.body()).path("id").asLong();
         JsonNode failed = awaitCourseJob(jobId);
         assertEquals("FAILED", failed.path("status").asText(), failed.toString());
-        assertTrue(json.readTree(get("/courses").body()).isEmpty());
+        assertTrue(objectMapper.readTree(get("/courses").body()).isEmpty());
 
         saveGenerationInput("Software developer");
         HttpResponse<String> retry = post("/course-jobs/" + jobId + "/retry",
                 Map.of("requestId", UUID.randomUUID().toString()));
         assertEquals(202, retry.statusCode(), retry.body());
-        long retryId = json.readTree(retry.body()).path("id").asLong();
+        long retryId = objectMapper.readTree(retry.body()).path("id").asLong();
         assertEquals("SUCCEEDED", awaitCourseJob(retryId).path("status").asText());
     }
 
@@ -446,7 +446,7 @@ class AuthControllerTest {
         HttpResponse<String> registration = post("/auth/register", registration(""));
         assertEquals(201, registration.statusCode(), registration.body());
         assertEquals(200, login(username, PASSWORD).statusCode());
-        return json.readTree(registration.body()).path("id").asInt();
+        return objectMapper.readTree(registration.body()).path("id").asInt();
     }
 
     @Test
@@ -456,14 +456,14 @@ class AuthControllerTest {
             saveGenerationInput(input);
             HttpResponse<String> started = post("/course-jobs", Map.of("requestId", UUID.randomUUID().toString()));
             assertEquals(202, started.statusCode(), started.body());
-            JsonNode failed = awaitCourseJob(json.readTree(started.body()).path("id").asLong());
+            JsonNode failed = awaitCourseJob(objectMapper.readTree(started.body()).path("id").asLong());
             assertEquals("FAILED", failed.path("status").asText(), failed.toString());
-            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM generated_courses WHERE user_id = ?", Integer.class, userId));
+            assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM generated_courses WHERE user_id = ?", Integer.class, userId));
         }
     }
 
     private void saveGenerationInput(String context) throws Exception {
-        String input = json.writeValueAsString(Map.of("interviewType", "JOB", "language", "ENGLISH",
+        String input = objectMapper.writeValueAsString(Map.of("interviewType", "JOB", "language", "ENGLISH",
                 "timeline", "LATER", "context", context));
         HttpResponse<String> saved = savePreferences(input, null);
         assertEquals(200, saved.statusCode(), saved.body());
@@ -473,7 +473,7 @@ class AuthControllerTest {
         for (int attempt = 0; attempt < 100; attempt++) {
             HttpResponse<String> response = get("/course-jobs/" + id);
             assertEquals(200, response.statusCode(), response.body());
-            JsonNode job = json.readTree(response.body());
+            JsonNode job = objectMapper.readTree(response.body());
             String status = job.path("status").asText();
             if (!"QUEUED".equals(status) && !"RUNNING".equals(status)) {
                 return job;
@@ -490,7 +490,7 @@ class AuthControllerTest {
         int chapter = insertChapter(course, "Test questions");
         int first = addQuestion(chapter, "First?", "MULTIPLE_CHOICE");
         int second = addQuestion(chapter, "Second?", "MULTIPLE_CHOICE");
-        JsonNode questions = json.readTree(get("/chapters/" + chapter + "/questions").body());
+        JsonNode questions = objectMapper.readTree(get("/chapters/" + chapter + "/questions").body());
         assertFalse(questions.get(0).has("correctAnswer"));
         assertEquals(2, questions.size());
 
@@ -501,7 +501,7 @@ class AuthControllerTest {
         Map<String, String> explanationRequest = Map.of("attemptId", correct.path("id").asText());
         HttpResponse<String> explained = post("/questions/" + first + "/explanations", explanationRequest);
         assertEquals(200, explained.statusCode(), explained.body());
-        assertEquals("Sample explanation.", json.readTree(explained.body()).path("explanation").asText());
+        assertEquals("Sample explanation.", objectMapper.readTree(explained.body()).path("explanation").asText());
         assertEquals(404, post("/questions/" + second + "/explanations", explanationRequest).statusCode());
         assertEquals(0, answer(first, "LESSON", "Expected", UUID.randomUUID().toString(), 200)
                 .path("xpAwarded").asInt());
@@ -509,13 +509,13 @@ class AuthControllerTest {
         assertEquals(0, incorrect.path("score").asInt());
         assertEquals(503, post("/questions/" + second + "/explanations",
                 Map.of("attemptId", incorrect.path("id").asText())).statusCode());
-        assertEquals(1, json.readTree(get("/courses/" + course + "/review").body()).size());
-        assertEquals("COMPLETED", jdbc.queryForObject("SELECT status FROM chapters WHERE id = ?", String.class, chapter));
-        assertEquals("COMPLETED", jdbc.queryForObject("SELECT status FROM generated_courses WHERE id = ?", String.class, course));
+        assertEquals(1, objectMapper.readTree(get("/courses/" + course + "/review").body()).size());
+        assertEquals("COMPLETED", jdbcTemplate.queryForObject("SELECT status FROM chapters WHERE id = ?", String.class, chapter));
+        assertEquals("COMPLETED", jdbcTemplate.queryForObject("SELECT status FROM generated_courses WHERE id = ?", String.class, course));
         assertEquals(0, answer(second, "REVIEW", "Expected", UUID.randomUUID().toString(), 200)
                 .path("xpAwarded").asInt());
-        assertTrue(json.readTree(get("/chapters/" + chapter + "/review").body()).isEmpty());
-        assertEquals(10, json.readTree(get("/dashboard").body()).path("totalXp").asInt());
+        assertTrue(objectMapper.readTree(get("/chapters/" + chapter + "/review").body()).isEmpty());
+        assertEquals(10, objectMapper.readTree(get("/dashboard").body()).path("totalXp").asInt());
     }
 
     @Test
@@ -527,13 +527,13 @@ class AuthControllerTest {
         long id = practiceRepository.save(new AnswerAttempt(userId, question, UUID.randomUUID().toString(),
                 "LESSON", "Saved answer", "RUNNING")).getId();
         AnswerAttempt inFlight = practiceRepository.findByUserIdAndId(userId, id).orElseThrow();
-        jdbc.update("DELETE FROM practice_attempts WHERE id = ?", id);
+        jdbcTemplate.update("DELETE FROM practice_attempts WHERE id = ?", id);
         assertThrows(IllegalStateException.class, () -> PracticeWorkerAccess.completeGrading(practiceService, inFlight,
                 new AnswerGrade(100, "Clear.", "Add examples.", "Expected explanation.")));
-        assertEquals("NOT_STARTED", jdbc.queryForObject("SELECT status FROM questions WHERE id = ?", String.class, question));
-        assertEquals("NOT_STARTED", jdbc.queryForObject("SELECT status FROM chapters WHERE id = ?", String.class, chapter));
-        assertEquals(0, json.readTree(get("/progress").body()).path("totalXp").asInt());
-        jdbc.update("DELETE FROM generated_courses WHERE id = ?", course);
+        assertEquals("NOT_STARTED", jdbcTemplate.queryForObject("SELECT status FROM questions WHERE id = ?", String.class, question));
+        assertEquals("NOT_STARTED", jdbcTemplate.queryForObject("SELECT status FROM chapters WHERE id = ?", String.class, chapter));
+        assertEquals(0, objectMapper.readTree(get("/progress").body()).path("totalXp").asInt());
+        jdbcTemplate.update("DELETE FROM generated_courses WHERE id = ?", course);
         var removed = assertThrows(org.springframework.web.server.ResponseStatusException.class,
                 () -> PracticeWorkerAccess.completeGrading(practiceService, inFlight,
                         new AnswerGrade(100, "Clear.", "Add examples.", "Expected explanation.")));
@@ -550,17 +550,17 @@ class AuthControllerTest {
         String token = accessToken;
         Map<String, String> first = Map.of("mode", "LESSON", "answer", "Expected", "requestId", UUID.randomUUID().toString());
         Map<String, String> second = Map.of("mode", "LESSON", "answer", "Expected", "requestId", UUID.randomUUID().toString());
-        CompletableFuture<HttpResponse<String>> pending = client.sendAsync(
+        CompletableFuture<HttpResponse<String>> pending = httpClient.sendAsync(
                 writeRequest("POST", path, first, token), HttpResponse.BodyHandlers.ofString());
         HttpResponse<String> other = post(path, second);
         HttpResponse<String> completed = pending.get(5, TimeUnit.SECONDS);
         assertEquals(200, completed.statusCode(), completed.body());
         assertEquals(200, other.statusCode(), other.body());
-        assertEquals(10, json.readTree(completed.body()).path("xpAwarded").asInt()
-                + json.readTree(other.body()).path("xpAwarded").asInt());
+        assertEquals(10, objectMapper.readTree(completed.body()).path("xpAwarded").asInt()
+                + objectMapper.readTree(other.body()).path("xpAwarded").asInt());
 
         for (int count = 0; count < 10; count++) {
-            jdbc.update("""
+            jdbcTemplate.update("""
                     INSERT INTO practice_attempts (user_id, question_id, request_id, mode, answer, status)
                     VALUES (?, ?, ?, 'LESSON', 'Saved answer', 'RUNNING')
                     """, userId, question, UUID.randomUUID().toString());
@@ -568,7 +568,7 @@ class AuthControllerTest {
         assertEquals(409, post(path, Map.of("mode", "LESSON", "answer", "Other",
                 "requestId", UUID.randomUUID().toString())).statusCode());
         assertEquals(200, post(path, first).statusCode());
-        jdbc.update("UPDATE practice_attempts SET status = 'FAILED' WHERE user_id = ? AND status = 'RUNNING'", userId);
+        jdbcTemplate.update("UPDATE practice_attempts SET status = 'FAILED' WHERE user_id = ? AND status = 'RUNNING'", userId);
     }
 
     @Test
@@ -579,8 +579,8 @@ class AuthControllerTest {
         int question = addQuestion(chapter, "Explain the concept.", "SHORT_ANSWER");
         JsonNode failure = awaitAttempt(answer(question, "LESSON", "unavailable", UUID.randomUUID().toString(), 202));
         assertEquals("FAILED", failure.path("status").asText());
-        assertEquals("NOT_STARTED", jdbc.queryForObject("SELECT status FROM questions WHERE id = ?", String.class, question));
-        JsonNode resumed = json.readTree(get("/chapters/" + chapter + "/questions").body()).get(0).path("savedAttempt");
+        assertEquals("NOT_STARTED", jdbcTemplate.queryForObject("SELECT status FROM questions WHERE id = ?", String.class, question));
+        JsonNode resumed = objectMapper.readTree(get("/chapters/" + chapter + "/questions").body()).get(0).path("savedAttempt");
         assertEquals("unavailable", resumed.path("answer").asText());
         assertEquals("FAILED", resumed.path("status").asText());
         assertEquals("LESSON", resumed.path("mode").asText());
@@ -594,7 +594,7 @@ class AuthControllerTest {
         HttpResponse<String> explained = post("/questions/" + question + "/explanations",
                 Map.of("attemptId", passing.path("id").asText()));
         assertEquals(200, explained.statusCode(), explained.body());
-        assertEquals("Sample grade.", json.readTree(explained.body()).path("explanation").asText());
+        assertEquals("Sample grade.", objectMapper.readTree(explained.body()).path("explanation").asText());
     }
 
     @Test
@@ -603,22 +603,22 @@ class AuthControllerTest {
         int course = insertCourse(userId, "Short-answer review");
         int chapter = insertChapter(course, "Review chapter");
         int question = addQuestion(chapter, "A review question?", "SHORT_ANSWER");
-        jdbc.update("UPDATE questions SET status = 'INCORRECT' WHERE id = ?", question);
+        jdbcTemplate.update("UPDATE questions SET status = 'INCORRECT' WHERE id = ?", question);
         JsonNode result = awaitAttempt(answer(question, "REVIEW", "mostly correct", UUID.randomUUID().toString(), 202));
         assertEquals(70, result.path("score").asInt());
         assertEquals(0, result.path("xpAwarded").asInt());
-        assertTrue(json.readTree(get("/chapters/" + chapter + "/review").body()).isEmpty());
+        assertTrue(objectMapper.readTree(get("/chapters/" + chapter + "/review").body()).isEmpty());
     }
 
     private int addQuestion(int chapter, String title, String type) {
-        jdbc.update("""
+        jdbcTemplate.update("""
                 INSERT INTO questions (chapter_id, question, question_type, correct_answer, explanation)
                 VALUES (?, ?, ?, 'Expected', 'Review the example.')
                 """, chapter, title, type);
-        int id = jdbc.queryForObject("SELECT id FROM questions WHERE chapter_id = ? AND question = ?",
+        int id = jdbcTemplate.queryForObject("SELECT id FROM questions WHERE chapter_id = ? AND question = ?",
                 Integer.class, chapter, title);
         if ("MULTIPLE_CHOICE".equals(type)) {
-            jdbc.update("INSERT INTO choices (question_id, choice_text) VALUES (?, 'Expected'), (?, 'Other')", id, id);
+            jdbcTemplate.update("INSERT INTO choices (question_id, choice_text) VALUES (?, 'Expected'), (?, 'Other')", id, id);
         }
         return id;
     }
@@ -627,7 +627,7 @@ class AuthControllerTest {
         HttpResponse<String> response = post("/questions/" + question + "/attempts",
                 Map.of("mode", mode, "answer", text, "requestId", request));
         assertEquals(expectedStatus, response.statusCode(), response.body());
-        return json.readTree(response.body());
+        return objectMapper.readTree(response.body());
     }
 
     private JsonNode awaitAttempt(JsonNode accepted) throws Exception {
@@ -635,7 +635,7 @@ class AuthControllerTest {
         for (int attempt = 0; attempt < 50; attempt++) {
             HttpResponse<String> response = get("/attempts/" + id);
             assertEquals(200, response.statusCode(), response.body());
-            JsonNode result = json.readTree(response.body());
+            JsonNode result = objectMapper.readTree(response.body());
             String status = result.path("status").asText();
             if ("GRADED".equals(status) || "FAILED".equals(status)) {
                 return result;
@@ -650,38 +650,38 @@ class AuthControllerTest {
         int userId = registerAndSignIn();
         int course = insertCourse(userId, "Quest course");
         int chapter = insertChapter(course, "Test questions");
-        jdbc.update("INSERT INTO progress (user_id, course_id, xp) VALUES (?, ?, 40)", userId, course);
+        jdbcTemplate.update("INSERT INTO progress (user_id, course_id, xp) VALUES (?, ?, 40)", userId, course);
         HttpResponse<String> goal = post("/goals", Map.of("name", "Earn points", "type", "XP", "target", "100"));
         assertEquals(201, goal.statusCode(), goal.body());
-        assertEquals(40, json.readTree(get("/goals").body()).get(0).path("startValue").asInt());
+        assertEquals(40, objectMapper.readTree(get("/goals").body()).get(0).path("startValue").asInt());
         for (int count = 1; count <= 20; count++) {
-            jdbc.update("""
+            jdbcTemplate.update("""
                     INSERT INTO questions (chapter_id, question, status, updated_at)
                     VALUES (?, ?, 'COMPLETED', CURRENT_TIMESTAMP)
                     """, chapter, "Question " + count);
         }
-        jdbc.update("UPDATE users SET daily_quest_last_reset = NULL WHERE id = ?", userId);
-        assertTrue(json.readTree(get("/quests").body()).get(0).path("available").asBoolean());
+        jdbcTemplate.update("UPDATE users SET daily_quest_last_reset = NULL WHERE id = ?", userId);
+        assertTrue(objectMapper.readTree(get("/quests").body()).get(0).path("available").asBoolean());
         String daily = "/quests/daily/claims";
         Map<String, String> claim = Map.of("requestId", UUID.randomUUID().toString());
         Map<String, String> otherClaim = Map.of("requestId", UUID.randomUUID().toString());
         String token = accessToken;
-        CompletableFuture<HttpResponse<String>> pendingClaim = client.sendAsync(
+        CompletableFuture<HttpResponse<String>> pendingClaim = httpClient.sendAsync(
                 writeRequest("POST", daily, claim, token), HttpResponse.BodyHandlers.ofString());
-        HttpResponse<String> second = client.send(writeRequest("POST", daily, otherClaim, token),
+        HttpResponse<String> second = httpClient.send(writeRequest("POST", daily, otherClaim, token),
                 HttpResponse.BodyHandlers.ofString());
         HttpResponse<String> first = pendingClaim.get(5, TimeUnit.SECONDS);
         HttpResponse<String> winner = first.statusCode() == 200 ? first : second;
         assertEquals(200, winner.statusCode(), winner.body());
         assertEquals(409, (first.statusCode() == 200 ? second : first).statusCode());
-        assertEquals(900, json.readTree(winner.body()).path("xpAwarded").asInt());
+        assertEquals(900, objectMapper.readTree(winner.body()).path("xpAwarded").asInt());
         assertEquals(200, post(daily, first.statusCode() == 200 ? claim : otherClaim).statusCode());
         assertEquals(409, post(daily, Map.of("requestId", UUID.randomUUID().toString())).statusCode());
-        assertEquals(900, json.readTree(get("/goals").body()).get(0).path("currentValue").asInt());
-        int goalId = json.readTree(get("/goals").body()).get(0).path("id").asInt();
+        assertEquals(900, objectMapper.readTree(get("/goals").body()).get(0).path("currentValue").asInt());
+        int goalId = objectMapper.readTree(get("/goals").body()).get(0).path("id").asInt();
         String goalPath = "/goals/" + goalId;
         assertEquals(204, write("PATCH", goalPath, Map.of("name", "Earn more points", "type", "XP", "target", "1000")).statusCode());
-        JsonNode updatedGoal = json.readTree(get("/goals").body()).get(0);
+        JsonNode updatedGoal = objectMapper.readTree(get("/goals").body()).get(0);
         assertEquals("Earn more points", updatedGoal.path("name").asText());
         assertEquals(1000, updatedGoal.path("target").asInt());
         assertEquals(40, updatedGoal.path("startValue").asInt());
@@ -689,12 +689,12 @@ class AuthControllerTest {
         assertEquals(404, write("PATCH", "/goals/-1", Map.of("name", "Missing", "type", "XP", "target", "1000")).statusCode());
         assertEquals(204, write("PATCH", goalPath, Map.of("name", "Answer more questions", "type", "QUESTIONS",
                 "target", "30")).statusCode());
-        JsonNode changedGoal = json.readTree(get("/goals").body()).get(0);
+        JsonNode changedGoal = objectMapper.readTree(get("/goals").body()).get(0);
         assertEquals(20, changedGoal.path("startValue").asInt());
         assertEquals(0, changedGoal.path("currentValue").asInt());
 
         for (int count = 1; count <= 12; count++) {
-            jdbc.update("""
+            jdbcTemplate.update("""
                     INSERT INTO chapters (course_id, chapter_number, status, completed_at)
                     VALUES (?, ?, 'COMPLETED', CURRENT_TIMESTAMP)
                     """, course, count + 1);
@@ -703,33 +703,33 @@ class AuthControllerTest {
         HttpResponse<String> monthlyResult = post(monthly, Map.of("requestId", UUID.randomUUID().toString()));
         assertEquals(200, monthlyResult.statusCode(), monthlyResult.body());
         assertEquals(409, post(monthly, Map.of("requestId", UUID.randomUUID().toString())).statusCode());
-        assertEquals(30940, json.readTree(get("/progress").body()).path("totalXp").asInt());
-        assertEquals(7, json.readTree(get("/progress").body()).path("recentXp").size());
+        assertEquals(30940, objectMapper.readTree(get("/progress").body()).path("totalXp").asInt());
+        assertEquals(7, objectMapper.readTree(get("/progress").body()).path("recentXp").size());
     }
 
     @Test
     void dashboardRestoresOnlyAnOwnedCourseAndChapter() throws Exception {
         HttpResponse<String> created = post("/auth/register", registration(""));
         assertEquals(201, created.statusCode(), created.body());
-        int userId = json.readTree(created.body()).path("id").asInt();
+        int userId = objectMapper.readTree(created.body()).path("id").asInt();
         String otherUsername = username + "-other";
-        jdbc.update("INSERT INTO users (username) VALUES (?)", otherUsername);
-        int otherUser = jdbc.queryForObject("SELECT id FROM users WHERE username = ?", Integer.class, otherUsername);
+        jdbcTemplate.update("INSERT INTO users (username) VALUES (?)", otherUsername);
+        int otherUser = jdbcTemplate.queryForObject("SELECT id FROM users WHERE username = ?", Integer.class, otherUsername);
         int technical = insertCourse(userId, "Technical");
         int softSkills = insertCourse(userId, "Soft skills");
         int otherCourse = insertCourse(otherUser, "Private course");
         int chapter = insertChapter(technical, "First chapter");
         int softSkillsChapter = insertChapter(softSkills, "Second chapter");
-        jdbc.update("""
+        jdbcTemplate.update("""
                 INSERT INTO interview_prep (user_id, technical_course_id, softskills_course_id)
                 VALUES (?, ?, ?)
                 """, userId, technical, softSkills);
-        jdbc.update("INSERT INTO progress (user_id, course_id, xp) VALUES (?, ?, 42)", userId, technical);
-        jdbc.update("INSERT INTO questions (chapter_id, question, status) VALUES (?, 'Example?', 'INCORRECT')", chapter);
+        jdbcTemplate.update("INSERT INTO progress (user_id, course_id, xp) VALUES (?, ?, 42)", userId, technical);
+        jdbcTemplate.update("INSERT INTO questions (chapter_id, question, status) VALUES (?, 'Example?', 'INCORRECT')", chapter);
 
         assertEquals(200, login(username, PASSWORD).statusCode());
-        assertEquals(2, json.readTree(get("/courses").body()).size());
-        JsonNode first = json.readTree(get("/dashboard").body());
+        assertEquals(2, objectMapper.readTree(get("/courses").body()).size());
+        JsonNode first = objectMapper.readTree(get("/dashboard").body());
         assertEquals(technical, first.path("activeCourseId").asInt());
         assertEquals(chapter, first.path("activeChapterId").asInt());
         assertEquals(1, first.path("chapters").get(0).path("answeredCount").asInt());
@@ -741,25 +741,25 @@ class AuthControllerTest {
         accessToken = null;
         assertEquals(200, login(username, PASSWORD).statusCode());
 
-        JsonNode restored = json.readTree(get("/dashboard").body());
+        JsonNode restored = objectMapper.readTree(get("/dashboard").body());
         assertEquals(softSkills, restored.path("activeCourseId").asInt());
         assertEquals(softSkillsChapter, restored.path("activeChapterId").asInt());
-        jdbc.update("UPDATE generated_courses SET status = 'ARCHIVED' WHERE id = ?", softSkills);
-        JsonNode fallback = json.readTree(get("/dashboard").body());
+        jdbcTemplate.update("UPDATE generated_courses SET status = 'ARCHIVED' WHERE id = ?", softSkills);
+        JsonNode fallback = objectMapper.readTree(get("/dashboard").body());
         assertEquals(technical, fallback.path("activeCourseId").asInt());
         assertEquals(chapter, fallback.path("activeChapterId").asInt());
     }
 
     private int insertCourse(int userId, String title) {
-        jdbc.update("INSERT INTO generated_courses (user_id, course_title, status) VALUES (?, ?, 'ACTIVE')",
+        jdbcTemplate.update("INSERT INTO generated_courses (user_id, course_title, status) VALUES (?, ?, 'ACTIVE')",
                 userId, title);
-        return jdbc.queryForObject("SELECT id FROM generated_courses WHERE user_id = ? AND course_title = ?",
+        return jdbcTemplate.queryForObject("SELECT id FROM generated_courses WHERE user_id = ? AND course_title = ?",
                 Integer.class, userId, title);
     }
 
     private int insertChapter(int courseId, String name) {
-        jdbc.update("INSERT INTO chapters (course_id, chapter_number, name) VALUES (?, 1, ?)", courseId, name);
-        return jdbc.queryForObject("SELECT id FROM chapters WHERE course_id = ?", Integer.class, courseId);
+        jdbcTemplate.update("INSERT INTO chapters (course_id, chapter_number, name) VALUES (?, 1, ?)", courseId, name);
+        return jdbcTemplate.queryForObject("SELECT id FROM chapters WHERE course_id = ?", Integer.class, courseId);
     }
 
     private HttpResponse<String> saveLocation(int courseId, Integer chapterId) throws Exception {
@@ -768,9 +768,9 @@ class AuthControllerTest {
         body.put("chapterId", chapterId);
         HttpRequest request = request("/me/navigation", accessToken)
                 .header("Content-Type", "application/json")
-                .PUT(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)))
+                .PUT(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body)))
                 .build();
-        return client.send(request, HttpResponse.BodyHandlers.ofString());
+        return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     private Map<String, String> registration(String email) {
@@ -778,11 +778,11 @@ class AuthControllerTest {
     }
 
     private String hashFor(String name) {
-        return jdbc.queryForObject("SELECT password_hash FROM users WHERE username = ?", String.class, name);
+        return jdbcTemplate.queryForObject("SELECT password_hash FROM users WHERE username = ?", String.class, name);
     }
 
     private HttpResponse<String> get(String path) throws Exception {
-        return client.send(request(path, accessToken).GET().build(), HttpResponse.BodyHandlers.ofString());
+        return httpClient.send(request(path, accessToken).GET().build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpResponse<String> post(String path, Map<String, String> body) throws Exception {
@@ -791,13 +791,13 @@ class AuthControllerTest {
 
     private HttpResponse<String> write(String method, String path, Map<String, String> body) throws Exception {
         String token = "/auth/register".equals(path) ? null : accessToken;
-        return client.send(writeRequest(method, path, body, token), HttpResponse.BodyHandlers.ofString());
+        return httpClient.send(writeRequest(method, path, body, token), HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpRequest writeRequest(String method, String path, Map<String, String> body, String token)
             throws Exception {
         return request(path, token).header("Content-Type", "application/json")
-                .method(method, HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)))
+                .method(method, HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body)))
                 .build();
     }
 
@@ -817,17 +817,17 @@ class AuthControllerTest {
         int question = addQuestion(chapter, "Owned question?", "MULTIPLE_CHOICE");
         practiceRepository.save(new AnswerAttempt(userId, question, UUID.randomUUID().toString(),
                 "LESSON", "Other", "FAILED"));
-        jdbc.update("INSERT INTO user_goals (user_id, goal_name, goal_type, target_value, start_value)"
+        jdbcTemplate.update("INSERT INTO user_goals (user_id, goal_name, goal_type, target_value, start_value)"
                 + " VALUES (?, 'Owned goal', 'XP', 100, 0)", userId);
-        jdbc.update("INSERT INTO onboarding_cv (user_id, extracted_text) VALUES (?, 'Synthetic resume')", userId);
-        jdbc.update("""
+        jdbcTemplate.update("INSERT INTO onboarding_cv (user_id, extracted_text) VALUES (?, 'Synthetic resume')", userId);
+        jdbcTemplate.update("""
                 INSERT INTO course_generation_jobs
                     (user_id, request_id, status, interview_type, language, timeline, context)
                 VALUES (?, ?, 'FAILED', 'JOB', 'ENGLISH', 'LATER', 'Synthetic interview')
                 """, userId, UUID.randomUUID().toString());
-        jdbc.update("INSERT INTO quest_claims (user_id, request_id, quest_type, xp_awarded) VALUES (?, ?, 'daily', 900)",
+        jdbcTemplate.update("INSERT INTO quest_claims (user_id, request_id, quest_type, xp_awarded) VALUES (?, ?, 'daily', 900)",
                 userId, UUID.randomUUID().toString());
-        jdbc.update("INSERT INTO progress (user_id, course_id, xp) VALUES (?, ?, 10)", userId, course);
+        jdbcTemplate.update("INSERT INTO progress (user_id, course_id, xp) VALUES (?, ?, 10)", userId, course);
         String reservedName = username + "-reserved";
         assertEquals(201, post("/auth/register", Map.of("username", reservedName, "password", PASSWORD)).statusCode());
         assertEquals(409, write("PATCH", "/me", Map.of("username", reservedName)).statusCode());
@@ -836,7 +836,7 @@ class AuthControllerTest {
         String name = username + "-renamed";
         HttpResponse<String> updated = write("PATCH", "/me", Map.of("username", name));
         assertEquals(200, updated.statusCode(), updated.body());
-        assertEquals(name, json.readTree(get("/me").body()).path("username").asText());
+        assertEquals(name, objectMapper.readTree(get("/me").body()).path("username").asText());
         String firstToken = accessToken;
         assertEquals(200, login(name, PASSWORD).statusCode());
         String secondToken = accessToken;
@@ -853,11 +853,11 @@ class AuthControllerTest {
         assertEquals(200, login(name, replacement).statusCode());
         assertEquals(204, post("/me/account-deletion", Map.of("password", replacement)).statusCode());
         assertEquals(401, get("/me").statusCode());
-        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM generated_courses WHERE id = ?", Integer.class, course));
-        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM progress WHERE user_id = ?", Integer.class, userId));
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM generated_courses WHERE id = ?", Integer.class, course));
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM progress WHERE user_id = ?", Integer.class, userId));
         for (String table : List.of("practice_attempts", "quest_claims", "user_goals", "onboarding_cv",
                 "course_generation_jobs", "user_roles")) {
-            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE user_id = ?",
+            assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE user_id = ?",
                     Integer.class, userId), table);
         }
     }
@@ -865,52 +865,52 @@ class AuthControllerTest {
     @Test
     void administratorCanFilterUsersResetProgressAndManageCourses() throws Exception {
         int adminId = registerAndSignIn();
-        jdbc.update("INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = 'SUPER_ADMIN'",
+        jdbcTemplate.update("INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = 'SUPER_ADMIN'",
                 adminId);
         assertEquals(200, login(username, PASSWORD).statusCode());
         String candidateName = username + "-managed";
-        jdbc.update("INSERT INTO users (username) VALUES (?)", candidateName);
-        int candidateId = jdbc.queryForObject("SELECT id FROM users WHERE username = ?", Integer.class, candidateName);
+        jdbcTemplate.update("INSERT INTO users (username) VALUES (?)", candidateName);
+        int candidateId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE username = ?", Integer.class, candidateName);
         int courseId = insertCourse(candidateId, "Managed course");
         int chapterId = insertChapter(courseId, "Managed chapter");
-        jdbc.update("UPDATE chapters SET status = 'COMPLETED' WHERE id = ?", chapterId);
-        jdbc.update("UPDATE generated_courses SET status = 'COMPLETED' WHERE id = ?", courseId);
-        jdbc.update("INSERT INTO progress (user_id, course_id, xp) VALUES (?, ?, 50)", candidateId, courseId);
+        jdbcTemplate.update("UPDATE chapters SET status = 'COMPLETED' WHERE id = ?", chapterId);
+        jdbcTemplate.update("UPDATE generated_courses SET status = 'COMPLETED' WHERE id = ?", courseId);
+        jdbcTemplate.update("INSERT INTO progress (user_id, course_id, xp) VALUES (?, ?, 50)", candidateId, courseId);
 
         HttpResponse<String> filtered = get("/admin/users?search=" + candidateName + "&status=ACTIVE");
         assertEquals(200, filtered.statusCode(), filtered.body());
-        assertEquals(1, json.readTree(filtered.body()).path("total").asInt());
+        assertEquals(1, objectMapper.readTree(filtered.body()).path("total").asInt());
         String user = "/admin/users/" + candidateId;
         assertEquals(204, post(user + "/xp-reset", Map.of()).statusCode());
-        assertEquals(0, jdbc.queryForObject("SELECT SUM(xp) FROM progress WHERE user_id = ?", Integer.class, candidateId));
-        assertEquals("COMPLETED", jdbc.queryForObject("SELECT status FROM chapters WHERE id = ?", String.class, chapterId));
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT SUM(xp) FROM progress WHERE user_id = ?", Integer.class, candidateId));
+        assertEquals("COMPLETED", jdbcTemplate.queryForObject("SELECT status FROM chapters WHERE id = ?", String.class, chapterId));
         assertEquals(204, post(user + "/progress-reset", Map.of()).statusCode());
-        assertEquals("NOT_STARTED", jdbc.queryForObject("SELECT status FROM chapters WHERE id = ?", String.class, chapterId));
-        assertEquals("ACTIVE", jdbc.queryForObject("SELECT status FROM generated_courses WHERE id = ?", String.class, courseId));
+        assertEquals("NOT_STARTED", jdbcTemplate.queryForObject("SELECT status FROM chapters WHERE id = ?", String.class, chapterId));
+        assertEquals("ACTIVE", jdbcTemplate.queryForObject("SELECT status FROM generated_courses WHERE id = ?", String.class, courseId));
         assertEquals(204, write("PATCH", user, Map.of("active", "false")).statusCode());
-        assertEquals(1, json.readTree(get("/admin/users?search=" + candidateName + "&status=SUSPENDED")
+        assertEquals(1, objectMapper.readTree(get("/admin/users?search=" + candidateName + "&status=SUSPENDED")
                 .body()).path("total").asInt());
         assertEquals(204, write("PATCH", user, Map.of("active", "true")).statusCode());
         HttpResponse<String> overviewResponse = get("/admin/overview");
         assertEquals(200, overviewResponse.statusCode());
-        JsonNode overview = json.readTree(overviewResponse.body());
-        assertEquals(jdbc.queryForObject("SELECT COUNT(*) FROM questions WHERE status IN (\'COMPLETED\', \'INCORRECT\')",
+        JsonNode overview = objectMapper.readTree(overviewResponse.body());
+        assertEquals(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM questions WHERE status IN (\'COMPLETED\', \'INCORRECT\')",
                 Integer.class), overview.path("answeredQuestions").asInt());
         assertTrue(overview.path("averageXp").asDouble() >= 0);
         for (int number = 0; number < 21; number++) {
-            jdbc.update("INSERT INTO users (username) VALUES (?)", candidateName + "-page-" + number);
+            jdbcTemplate.update("INSERT INTO users (username) VALUES (?)", candidateName + "-page-" + number);
             insertCourse(candidateId, "Page course " + candidateName + " " + number);
         }
-        JsonNode userPage = json.readTree(get("/admin/users?search=" + candidateName + "&page=1").body());
+        JsonNode userPage = objectMapper.readTree(get("/admin/users?search=" + candidateName + "&page=1").body());
         assertEquals(22, userPage.path("total").asInt());
         assertEquals(2, userPage.path("items").size());
-        JsonNode coursePage = json.readTree(get("/admin/courses?search=Page%20course%20" + candidateName + "&page=1").body());
+        JsonNode coursePage = objectMapper.readTree(get("/admin/courses?search=Page%20course%20" + candidateName + "&page=1").body());
         assertEquals(21, coursePage.path("total").asInt());
         assertEquals(1, coursePage.path("items").size());
 
         String course = "/admin/courses/" + courseId;
         assertEquals(204, write("PATCH", course, Map.of("status", "ARCHIVED")).statusCode());
-        assertEquals("ARCHIVED", json.readTree(get(course).body()).path("status").asText());
+        assertEquals("ARCHIVED", objectMapper.readTree(get(course).body()).path("status").asText());
         assertEquals(204, write("PATCH", course, Map.of("status", "ACTIVE")).statusCode());
         assertEquals(204, write("DELETE", course, Map.of()).statusCode());
         assertEquals(404, get(course).statusCode());
@@ -919,23 +919,23 @@ class AuthControllerTest {
     @Test
     void adminSearchRetainsBackslashEscaping() throws Exception {
         int adminId = registerAndSignIn();
-        jdbc.update("INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = 'SUPER_ADMIN'",
+        jdbcTemplate.update("INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = 'SUPER_ADMIN'",
                 adminId);
         assertEquals(200, login(username, PASSWORD).statusCode());
         String prefix = username + "-escaped";
-        jdbc.update("INSERT INTO users (username) VALUES (?), (?)", prefix + "_name", prefix + "Xname");
+        jdbcTemplate.update("INSERT INTO users (username) VALUES (?), (?)", prefix + "_name", prefix + "Xname");
         int matchingCourse = insertCourse(adminId, prefix + "_course");
         insertCourse(adminId, prefix + "Xcourse");
 
         HttpResponse<String> usersResponse = get("/admin/users?search=" + prefix + "%5C_");
         assertEquals(200, usersResponse.statusCode(), usersResponse.body());
-        JsonNode users = json.readTree(usersResponse.body());
+        JsonNode users = objectMapper.readTree(usersResponse.body());
         assertEquals(1, users.path("total").asInt());
         assertEquals(prefix + "_name", users.path("items").get(0).path("username").asText());
 
         HttpResponse<String> coursesResponse = get("/admin/courses?search=" + prefix + "%5C_course");
         assertEquals(200, coursesResponse.statusCode(), coursesResponse.body());
-        JsonNode courses = json.readTree(coursesResponse.body());
+        JsonNode courses = objectMapper.readTree(coursesResponse.body());
         assertEquals(1, courses.path("total").asInt());
         assertEquals(matchingCourse, courses.path("items").get(0).path("id").asInt());
     }
@@ -944,11 +944,11 @@ class AuthControllerTest {
     void bearerAuthenticationRejectsBadHeadersTamperingAndCookiesAndCreatesNoSession() throws Exception {
         registerAndSignIn();
         var request = MockMvcRequestBuilders.get("/api/v1/me");
-        var authenticated = mvc.perform(request.header("Authorization", "Bearer " + accessToken)).andReturn();
+        var authenticated = mockMvc.perform(request.header("Authorization", "Bearer " + accessToken)).andReturn();
         assertEquals(200, authenticated.getResponse().getStatus());
         assertNull(authenticated.getRequest().getSession(false));
 
-        var anonymous = mvc.perform(MockMvcRequestBuilders.get("/api/v1/me")).andReturn();
+        var anonymous = mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/me")).andReturn();
         assertEquals(401, anonymous.getResponse().getStatus());
         assertNull(anonymous.getRequest().getSession(false));
 
@@ -956,13 +956,13 @@ class AuthControllerTest {
         String tampered = accessToken.substring(0, signature)
                 + (accessToken.charAt(signature) == 'A' ? 'B' : 'A') + accessToken.substring(signature + 1);
         for (String header : List.of("Basic abc", "Bearer", "Bearer malformed", "Bearer " + tampered)) {
-            var result = client.send(HttpRequest.newBuilder(uri("/me")).header("Authorization", header).GET().build(),
+            var result = httpClient.send(HttpRequest.newBuilder(uri("/me")).header("Authorization", header).GET().build(),
                     HttpResponse.BodyHandlers.ofString());
             assertEquals(401, result.statusCode());
             assertEquals("Bearer", result.headers().firstValue("WWW-Authenticate").orElseThrow());
             assertTrue(result.headers().allValues("Set-Cookie").isEmpty());
         }
-        var cookieOnly = client.send(HttpRequest.newBuilder(uri("/me"))
+        var cookieOnly = httpClient.send(HttpRequest.newBuilder(uri("/me"))
                 .header("Cookie", "JSESSIONID=" + accessToken).GET().build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(401, cookieOnly.statusCode());
         assertEquals(404, get("/auth/csrf").statusCode());
@@ -971,29 +971,29 @@ class AuthControllerTest {
     @Test
     void methodSecurityChecksSpringBeansAndRejectsAnotherUsersIdentity() throws Exception {
         int myId = registerAndSignIn();
-        assertThrows(AuthenticationCredentialsNotFoundException.class, () -> admin.users("%", "", "", 0));
-        var principal = identities.loadUserByUsername(username);
-        authenticate(principal);
-        assertThrows(AccessDeniedException.class, () -> admin.users("%", "", "", 0));
-        assertThrows(AccessDeniedException.class, admin::overview);
-        assertThrows(AccessDeniedException.class, () -> admin.changeCourse(-1, "ARCHIVED"));
-        assertThrows(AccessDeniedException.class, () -> dashboard.load(myId + 1));
-        assertThrows(AccessDeniedException.class, () -> dashboard.saveLocation(myId + 1, null));
-        assertTrue(dashboard.load(myId).getCourses().isEmpty());
+        assertThrows(AuthenticationCredentialsNotFoundException.class, () -> adminService.users("%", "", "", 0));
+        var accountPrincipal = accountDetailsService.loadUserByUsername(username);
+        authenticate(accountPrincipal);
+        assertThrows(AccessDeniedException.class, () -> adminService.users("%", "", "", 0));
+        assertThrows(AccessDeniedException.class, adminService::overview);
+        assertThrows(AccessDeniedException.class, () -> adminService.changeCourse(-1, "ARCHIVED"));
+        assertThrows(AccessDeniedException.class, () -> dashboardService.load(myId + 1));
+        assertThrows(AccessDeniedException.class, () -> dashboardService.saveLocation(myId + 1, null));
+        assertTrue(dashboardService.load(myId).getCourses().isEmpty());
 
         addRole(myId, "SUPER_ADMIN");
-        authenticate(identities.loadUserByUsername(username));
-        assertTrue(admin.roles().contains("SUPER_ADMIN"));
-        assertTrue(admin.users("%", "", "", 0).total() >= 1);
-        assertTrue(admin.overview().users() >= 1);
+        authenticate(accountDetailsService.loadUserByUsername(username));
+        assertTrue(adminService.roles().contains("SUPER_ADMIN"));
+        assertTrue(adminService.users("%", "", "", 0).total() >= 1);
+        assertTrue(adminService.overview().users() >= 1);
     }
 
     @Test
     void eachAdministrativePermissionAppliesOnlyToItsOwnRoutesAndUpdatesOnExistingToken() throws Exception {
         int viewer = registerAndSignIn();
         String targetName = "target-" + UUID.randomUUID();
-        jdbc.update("INSERT INTO users (username) VALUES (?)", targetName);
-        int target = jdbc.queryForObject("SELECT id FROM users WHERE username = ?", Integer.class, targetName);
+        jdbcTemplate.update("INSERT INTO users (username) VALUES (?)", targetName);
+        int target = jdbcTemplate.queryForObject("SELECT id FROM users WHERE username = ?", Integer.class, targetName);
         int course = insertCourse(target, "Restricted course");
         String userPath = "/admin/users/" + target;
         String coursePath = "/admin/courses/" + course;
@@ -1021,7 +1021,7 @@ class AuthControllerTest {
         addRole(target, "SUPER_ADMIN");
         assertEquals(403, write("PATCH", userPath, Map.of("active", "false")).statusCode());
 
-        jdbc.update("DELETE FROM role_permissions WHERE role_id = ?", delegatedRole);
+        jdbcTemplate.update("DELETE FROM role_permissions WHERE role_id = ?", delegatedRole);
         grantPermission(delegatedRole, "manage_courses");
         assertEquals(403, get("/admin/users").statusCode());
         assertEquals(403, get("/admin/analytics").statusCode());
@@ -1031,14 +1031,14 @@ class AuthControllerTest {
         assertEquals(204, write("PATCH", coursePath, Map.of("status", "ACTIVE")).statusCode());
         assertEquals(204, write("DELETE", coursePath, Map.of()).statusCode());
 
-        jdbc.update("DELETE FROM role_permissions WHERE role_id = ?", delegatedRole);
+        jdbcTemplate.update("DELETE FROM role_permissions WHERE role_id = ?", delegatedRole);
         grantPermission(delegatedRole, "view_analytics");
         assertEquals(403, get("/admin/users/roles").statusCode());
         assertEquals(403, get("/admin/courses").statusCode());
         assertEquals(200, get("/admin/overview").statusCode());
         assertEquals(200, get("/admin/analytics").statusCode());
 
-        jdbc.update("DELETE FROM user_roles WHERE user_id = ? AND role_id = ?", viewer, delegatedRole);
+        jdbcTemplate.update("DELETE FROM user_roles WHERE user_id = ? AND role_id = ?", viewer, delegatedRole);
         assertEquals(403, get("/admin/analytics").statusCode());
         assertEquals(200, get("/dashboard").statusCode());
     }
@@ -1080,32 +1080,32 @@ class AuthControllerTest {
         long id = practiceRepository.save(new AnswerAttempt(userId, question, UUID.randomUUID().toString(),
                 "LESSON", "Saved answer", "RUNNING")).getId();
         AnswerAttempt inFlight = practiceRepository.findByUserIdAndId(userId, id).orElseThrow();
-        jdbc.update("UPDATE users SET is_active = FALSE WHERE id = ?", userId);
+        jdbcTemplate.update("UPDATE users SET is_active = FALSE WHERE id = ?", userId);
         assertThrows(BadCredentialsException.class, () -> PracticeWorkerAccess.completeGrading(
                 practiceService, inFlight, new AnswerGrade(100, "Clear.", "More detail.", "Feedback.")));
-        assertEquals("NOT_STARTED", jdbc.queryForObject("SELECT status FROM questions WHERE id = ?", String.class, question));
-        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM progress WHERE user_id = ?", Integer.class, userId));
+        assertEquals("NOT_STARTED", jdbcTemplate.queryForObject("SELECT status FROM questions WHERE id = ?", String.class, question));
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM progress WHERE user_id = ?", Integer.class, userId));
         assertEquals("RUNNING", practiceRepository.findByUserIdAndId(userId, id).orElseThrow().getStatus());
     }
 
-    private void authenticate(AccountPrincipal account) {
+    private void authenticate(AccountPrincipal accountPrincipal) {
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
-                account, null, account.getAuthorities()));
+                accountPrincipal, null, accountPrincipal.getAuthorities()));
     }
 
     private void addRole(int user, String role) {
-        jdbc.update("INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = ?", user, role);
+        jdbcTemplate.update("INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = ?", user, role);
     }
 
     private int addDelegatedRole(int user) {
         String name = "delegated-" + UUID.randomUUID();
-        jdbc.update("INSERT INTO roles (name) VALUES (?)", name);
+        jdbcTemplate.update("INSERT INTO roles (name) VALUES (?)", name);
         addRole(user, name);
-        return jdbc.queryForObject("SELECT id FROM roles WHERE name = ?", Integer.class, name);
+        return jdbcTemplate.queryForObject("SELECT id FROM roles WHERE name = ?", Integer.class, name);
     }
 
     private void grantPermission(int role, String permission) {
-        jdbc.update("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE name = ?",
+        jdbcTemplate.update("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE name = ?",
                 role, permission);
     }
 

@@ -14,30 +14,32 @@ import java.util.Optional;
 @PreAuthorize("isAuthenticated() and principal.userId == #userId")
 public class OnboardingService {
 
-    private final OnboardingRepository repository;
-    private final OnboardingCvRepository cvs;
-    private final AccountService accounts;
+    private final OnboardingRepository onboardingRepository;
+    private final OnboardingCvRepository onboardingCvRepository;
+    private final AccountService accountService;
 
-    public OnboardingService(OnboardingRepository repository, OnboardingCvRepository cvs, AccountService accounts) {
-        this.repository = repository;
-        this.cvs = cvs;
-        this.accounts = accounts;
+    public OnboardingService(OnboardingRepository onboardingRepository,
+            OnboardingCvRepository onboardingCvRepository, AccountService accountService) {
+        this.onboardingRepository = onboardingRepository;
+        this.onboardingCvRepository = onboardingCvRepository;
+        this.accountService = accountService;
     }
 
     public Optional<OnboardingResponse> find(int userId) {
-        return repository.find(userId);
+        return onboardingRepository.find(userId);
     }
 
     @Transactional
-    public OnboardingResponse save(int userId, OnboardingRequest request, String cvText) {
-        accounts.lockActiveAccount(userId);
-        repository.savePreferences(userId, request.getInterviewType(), request.getLanguage(),
-                request.getTimeline(), request.getContext().strip(), request.getDescription());
+    public OnboardingResponse save(int userId, OnboardingRequest onboardingRequest, String cvText) {
+        accountService.lockActiveAccount(userId);
+        onboardingRepository.savePreferences(userId, onboardingRequest.getInterviewType(), onboardingRequest.getLanguage(),
+                onboardingRequest.getTimeline(), onboardingRequest.getContext().strip(),
+                  onboardingRequest.getDescription());
         if (cvText != null) {
-            cvs.saveCv(userId, cvText);
-        } else if (request.isRemoveCv()) {
-            cvs.removeCv(userId);
+            onboardingCvRepository.saveCv(userId, cvText);
+        } else if (onboardingRequest.isRemoveCv()) {
+            onboardingCvRepository.removeCv(userId);
         }
-        return repository.find(userId).orElseThrow();
+        return onboardingRepository.find(userId).orElseThrow();
     }
 }

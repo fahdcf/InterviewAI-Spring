@@ -21,9 +21,9 @@ import java.util.concurrent.Executor;
 
 public class CourseWaitingController extends ScreenController {
 
-    private final AccountSummary account;
-    private final CourseJobApi api;
-    private final DesktopNavigator navigator;
+    private final AccountSummary accountSummary;
+    private final CourseJobApi courseJobApi;
+    private final DesktopNavigator desktopNavigator;
     private final Executor executor;
     private final PauseTransition nextPoll = new PauseTransition(Duration.seconds(2));
 
@@ -31,38 +31,39 @@ public class CourseWaitingController extends ScreenController {
     @FXML private ProgressBar progress;
     @FXML private Button retryButton;
 
-    private CourseJobStatus job;
+    private CourseJobStatus courseJobStatus;
     private UUID retryRequest;
     private boolean closed;
 
-    public CourseWaitingController(AccountSummary account, CourseJobApi api, DesktopNavigator navigator,
-            Executor executor, CourseJobStatus job) {
-        this.account = account;
-        this.api = api;
-        this.navigator = navigator;
+    public CourseWaitingController(AccountSummary accountSummary, CourseJobApi courseJobApi,
+            DesktopNavigator desktopNavigator,
+            Executor executor, CourseJobStatus courseJobStatus) {
+        this.accountSummary = accountSummary;
+        this.courseJobApi = courseJobApi;
+        this.desktopNavigator = desktopNavigator;
         this.executor = executor;
-        this.job = job;
+        this.courseJobStatus = courseJobStatus;
     }
 
     @FXML
     private void initialize() {
         nextPoll.setOnFinished(event -> refresh());
-        if (job == null) {
+        if (courseJobStatus == null) {
             refresh();
         } else {
-            display(job);
+            display(courseJobStatus);
         }
     }
 
     @FXML
     private void retry() {
-        if (job != null && isStopped(job)) {
-            long id = job.getId();
+        if (courseJobStatus != null && isStopped(courseJobStatus)) {
+            long id = courseJobStatus.getId();
             if (retryRequest == null) {
                 retryRequest = UUID.randomUUID();
             }
             UUID request = retryRequest;
-            load(() -> api.retry(id, request));
+            load(() -> courseJobApi.retry(id, request));
         } else {
             refresh();
         }
@@ -79,59 +80,59 @@ public class CourseWaitingController extends ScreenController {
     private void back() {
         closed = true;
         nextPoll.stop();
-        navigator.showDashboard(account);
+        desktopNavigator.showDashboard(accountSummary);
     }
 
     private void refresh() {
-        if (job == null) {
-            load(api::latest);
+        if (courseJobStatus == null) {
+            load(courseJobApi::latest);
         } else {
-            long id = job.getId();
-            load(() -> api.get(id));
+            long id = courseJobStatus.getId();
+            load(() -> courseJobApi.get(id));
         }
     }
 
-    private void load(Callable<CourseJobStatus> action) {
+    private void load(Callable<CourseJobStatus> loadCourseJobStatus) {
         retryButton.setDisable(true);
-        Task<CourseJobStatus> task = new Task<>() {
+        Task<CourseJobStatus> courseJobStatusTask = new Task<>() {
             @Override
             protected CourseJobStatus call() throws Exception {
-                return action.call();
+                return loadCourseJobStatus.call();
             }
         };
-        task.setOnSucceeded(event -> {
+        courseJobStatusTask.setOnSucceeded(event -> {
             if (!closed) {
-                display(task.getValue());
+                display(courseJobStatusTask.getValue());
             }
         });
-        task.setOnFailed(event -> {
+        courseJobStatusTask.setOnFailed(event -> {
             if (closed) {
                 return;
             }
-            if (task.getException() instanceof ApiException error && error.getStatus() == 401) {
+            if (courseJobStatusTask.getException() instanceof ApiException error && error.getStatus() == 401) {
                 closed = true;
-                navigator.showLogin("Sign in again to continue.");
+                desktopNavigator.showLogin("Sign in again to continue.");
                 return;
             }
-            statusLabel.setText(task.getException() instanceof ApiException error
+            statusLabel.setText(courseJobStatusTask.getException() instanceof ApiException error
                     ? error.getMessage() : "Could not reach the backend. Check the connection and retry.");
             retryButton.setDisable(false);
         });
-        submit(task, executor);
+        submit(courseJobStatusTask, executor);
     }
 
-    private void display(CourseJobStatus latest) {
-        job = latest;
-        if (job == null) {
+    private void display(CourseJobStatus latestCourseJobStatus) {
+        courseJobStatus = latestCourseJobStatus;
+        if (courseJobStatus == null) {
             progress.setProgress(0);
             statusLabel.setText("No courses are being generated. Start from Interview preferences.");
             retryButton.setDisable(false);
             return;
         }
         retryRequest = null;
-        statusLabel.setText(job.getMessage());
-        progress.setProgress(job.getProgress() / 100.0);
-        switch (job.getStatus()) {
+        statusLabel.setText(courseJobStatus.getMessage());
+        progress.setProgress(courseJobStatus.getProgress() / 100.0);
+        switch (courseJobStatus.getStatus()) {
             case "QUEUED", "RUNNING" -> {
                 retryButton.setDisable(true);
                 nextPoll.playFromStart();
@@ -145,7 +146,7 @@ public class CourseWaitingController extends ScreenController {
         }
     }
 
-    private boolean isStopped(CourseJobStatus status) {
-        return "FAILED".equals(status.getStatus()) || "INTERRUPTED".equals(status.getStatus());
+    private boolean isStopped(CourseJobStatus courseJobStatus) {
+        return "FAILED".equals(courseJobStatus.getStatus()) || "INTERRUPTED".equals(courseJobStatus.getStatus());
     }
 }

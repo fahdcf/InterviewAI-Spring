@@ -8,18 +8,18 @@ import java.nio.file.Path;
 public class OnboardingApi {
 
     private static final String PATH = "/api/v1/me/onboarding";
-    private final ApiClient api;
+    private final ApiClient apiClient;
 
-    public OnboardingApi(ApiClient api) {
-        this.api = api;
+    public OnboardingApi(ApiClient apiClient) {
+        this.apiClient = apiClient;
     }
 
     public OnboardingPreferences load() throws IOException, InterruptedException {
-        return api.readJson(PATH, OnboardingPreferences.class);
+        return apiClient.readJson(PATH, OnboardingPreferences.class);
     }
 
-    public OnboardingPreferences save(OnboardingPreferences preferences, Path cv)
+    public OnboardingPreferences save(OnboardingPreferences onboardingPreferences, Path cv)
             throws IOException, InterruptedException {
-        return api.uploadPreferences(PATH, preferences, cv, OnboardingPreferences.class);
+        return apiClient.uploadPreferences(PATH, onboardingPreferences, cv, OnboardingPreferences.class);
     }
 }

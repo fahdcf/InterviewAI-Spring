@@ -38,9 +38,9 @@ class AuthApiTest {
     private final AtomicInteger status = new AtomicInteger(200);
     private final AtomicInteger requests = new AtomicInteger();
     private HttpServer server;
-    private HttpClient http;
-    private ApiClient client;
-    private AuthApi auth;
+    private HttpClient httpClient;
+    private ApiClient apiClient;
+    private AuthApi authApi;
 
     @TempDir Path temp;
 
@@ -50,31 +50,31 @@ class AuthApiTest {
         server.createContext("/api/v1/auth/login", exchange -> reply(exchange, 200, loginJson()));
         server.createContext("/api/v1/test", exchange -> reply(exchange, status.get(), "{}"));
         server.start();
-        http = HttpClient.newHttpClient();
-        client = new ApiClient(origin(server), http);
-        auth = new AuthApi(client);
+        httpClient = HttpClient.newHttpClient();
+        apiClient = new ApiClient(origin(server), httpClient);
+        authApi = new AuthApi(apiClient);
     }
 
     @AfterEach
     void stopServer() {
-        http.close();
+        httpClient.close();
         server.stop(0);
     }
 
     @Test
     void loginReadsAccountAndSendsBearerForEveryProtectedMethodAndMultipartUpload() throws Exception {
-        AccountSummary account = auth.login("candidate", "example-password");
-        assertEquals("Candidate", account.getUsername());
+        AccountSummary accountSummary = authApi.login("candidate", "example-password");
+        assertEquals("Candidate", accountSummary.getUsername());
         assertNull(authorization.get());
 
-        client.getJson("/api/v1/test");
+        apiClient.getJson("/api/v1/test");
         assertEquals("Bearer " + TOKEN, authorization.get());
         for (String method : List.of("POST", "PUT", "PATCH", "DELETE")) {
-            client.writeJson(method, "/api/v1/test", Map.of(), Void.class);
+            apiClient.writeJson(method, "/api/v1/test", Map.of(), Void.class);
             assertEquals("Bearer " + TOKEN, authorization.get(), method);
         }
         Path cv = Files.writeString(temp.resolve("cv.docx"), "synthetic CV");
-        client.uploadPreferences("/api/v1/test", Map.of("context", "interview"), cv, Map.class);
+        apiClient.uploadPreferences("/api/v1/test", Map.of("context", "interview"), cv, Map.class);
         assertEquals("Bearer " + TOKEN, authorization.get());
         assertTrue(body.get().contains("synthetic CV"));
         assertNull(cookie.get());
@@ -82,40 +82,40 @@ class AuthApiTest {
 
     @Test
     void forbiddenDoesNotClearCredentialsButUnauthorizedDoes() throws Exception {
-        auth.login("candidate", "example-password");
+        authApi.login("candidate", "example-password");
         status.set(403);
-        assertEquals(403, assertThrows(ApiException.class, () -> client.getJson("/api/v1/test")).getStatus());
+        assertEquals(403, assertThrows(ApiException.class, () -> apiClient.getJson("/api/v1/test")).getStatus());
         status.set(401);
-        assertEquals(401, assertThrows(ApiException.class, () -> client.getJson("/api/v1/test")).getStatus());
+        assertEquals(401, assertThrows(ApiException.class, () -> apiClient.getJson("/api/v1/test")).getStatus());
         assertEquals("Bearer " + TOKEN, authorization.get());
         status.set(200);
-        client.getJson("/api/v1/test");
+        apiClient.getJson("/api/v1/test");
         assertNull(authorization.get());
     }
 
     @Test
     void logoutClearsTheLocalTokenWithoutAnHttpRequest() throws Exception {
-        auth.login("candidate", "example-password");
-        client.getJson("/api/v1/test");
+        authApi.login("candidate", "example-password");
+        apiClient.getJson("/api/v1/test");
         assertEquals("Bearer " + TOKEN, authorization.get());
 
         int requestsBeforeLogout = requests.get();
-        auth.logout();
+        authApi.logout();
         assertEquals(requestsBeforeLogout, requests.get());
 
-        client.getJson("/api/v1/test");
+        apiClient.getJson("/api/v1/test");
         assertNull(authorization.get());
     }
 
     @Test
     void aDifferentBackendStartsWithoutCredentialsAndCannotBeReachedByAnAbsoluteRoute() throws Exception {
-        auth.login("candidate", "example-password");
+        authApi.login("candidate", "example-password");
         HttpServer nextBackend = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         nextBackend.createContext("/api/v1/test", exchange -> reply(exchange, 200, "{}"));
         nextBackend.start();
         try {
-            assertThrows(IllegalArgumentException.class, () -> client.getJson(origin(nextBackend) + "/api/v1/test"));
-            new ApiClient(origin(nextBackend), http).getJson("/api/v1/test");
+            assertThrows(IllegalArgumentException.class, () -> apiClient.getJson(origin(nextBackend) + "/api/v1/test"));
+            new ApiClient(origin(nextBackend), httpClient).getJson("/api/v1/test");
             assertNull(authorization.get());
         } finally {
             nextBackend.stop(0);
@@ -141,16 +141,16 @@ class AuthApiTest {
             }
         });
         try (var executor = Executors.newSingleThreadExecutor()) {
-            var pending = executor.submit(() -> auth.login("candidate", "example-password"));
+            var pendingAccountSummary = executor.submit(() -> authApi.login("candidate", "example-password"));
             try {
                 assertTrue(received.await(5, TimeUnit.SECONDS));
-                auth.clearAuthentication();
+                authApi.clearAuthentication();
             } finally {
                 finish.countDown();
             }
-            var error = assertThrows(ExecutionException.class, () -> pending.get(5, TimeUnit.SECONDS));
+            var error = assertThrows(ExecutionException.class, () -> pendingAccountSummary.get(5, TimeUnit.SECONDS));
             assertInstanceOf(InterruptedException.class, error.getCause());
-            client.getJson("/api/v1/test");
+            apiClient.getJson("/api/v1/test");
             assertNull(authorization.get());
         }
     }

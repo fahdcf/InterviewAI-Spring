@@ -28,10 +28,10 @@ import java.util.function.Consumer;
 
 public class OnboardingController extends ScreenController {
 
-    private final AccountSummary account;
-    private final OnboardingApi api;
-    private final CourseJobApi courseJobs;
-    private final DesktopNavigator navigator;
+    private final AccountSummary accountSummary;
+    private final OnboardingApi onboardingApi;
+    private final CourseJobApi courseJobApi;
+    private final DesktopNavigator desktopNavigator;
     private final Executor executor;
 
     @FXML private VBox form;
@@ -47,13 +47,13 @@ public class OnboardingController extends ScreenController {
     private Path cv;
     private UUID generationRequest;
 
-    public OnboardingController(AccountSummary account, OnboardingApi api, CourseJobApi courseJobs,
-            DesktopNavigator navigator,
+    public OnboardingController(AccountSummary accountSummary, OnboardingApi onboardingApi, CourseJobApi courseJobApi,
+            DesktopNavigator desktopNavigator,
             Executor executor) {
-        this.account = account;
-        this.api = api;
-        this.courseJobs = courseJobs;
-        this.navigator = navigator;
+        this.accountSummary = accountSummary;
+        this.onboardingApi = onboardingApi;
+        this.courseJobApi = courseJobApi;
+        this.desktopNavigator = desktopNavigator;
         this.executor = executor;
     }
 
@@ -62,15 +62,15 @@ public class OnboardingController extends ScreenController {
         configureOptions(interviewType, "JOB", "VISA", "INTERNSHIP", "UNIVERSITY");
         configureOptions(language, "ENGLISH", "FRENCH", "ARABIC", "SPANISH");
         configureOptions(timeline, "TOMORROW", "THIS_WEEK", "LATER");
-        run("Loading preferences…", api::load, preferences -> {
-            if (preferences != null) {
-                interviewType.setValue(preferences.getInterviewType());
-                language.setValue(preferences.getLanguage());
-                timeline.setValue(preferences.getTimeline());
-                context.setText(preferences.getContext());
-                description.setText(preferences.getDescription());
+        run("Loading preferences…", onboardingApi::load, onboardingPreferences -> {
+            if (onboardingPreferences != null) {
+                interviewType.setValue(onboardingPreferences.getInterviewType());
+                language.setValue(onboardingPreferences.getLanguage());
+                timeline.setValue(onboardingPreferences.getTimeline());
+                context.setText(onboardingPreferences.getContext());
+                description.setText(onboardingPreferences.getDescription());
             }
-            showSavedCv(preferences != null && preferences.isHasCv());
+            showSavedCv(onboardingPreferences != null && onboardingPreferences.isHasCv());
             statusLabel.setText("");
         });
     }
@@ -124,14 +124,14 @@ public class OnboardingController extends ScreenController {
             statusLabel.setText("Enter the role, programme, or other context for the interview.");
             return;
         }
-        OnboardingPreferences preferences = new OnboardingPreferences();
-        preferences.setInterviewType(interviewType.getValue());
-        preferences.setLanguage(language.getValue());
-        preferences.setTimeline(timeline.getValue());
-        preferences.setContext(context.getText().strip());
-        preferences.setDescription(description.getText());
-        preferences.setRemoveCv(removeCv.isSelected());
-        Path file = preferences.isRemoveCv() ? null : cv;
+        OnboardingPreferences onboardingPreferences = new OnboardingPreferences();
+        onboardingPreferences.setInterviewType(interviewType.getValue());
+        onboardingPreferences.setLanguage(language.getValue());
+        onboardingPreferences.setTimeline(timeline.getValue());
+        onboardingPreferences.setContext(context.getText().strip());
+        onboardingPreferences.setDescription(description.getText());
+        onboardingPreferences.setRemoveCv(removeCv.isSelected());
+        Path file = onboardingPreferences.isRemoveCv() ? null : cv;
 
         if (generate) {
             if (generationRequest == null) {
@@ -139,21 +139,21 @@ public class OnboardingController extends ScreenController {
             }
             UUID request = generationRequest;
             run("Starting course generation…", () -> {
-                api.save(preferences, file);
-                return courseJobs.start(request);
-            }, job -> navigator.showCourseJob(account, job));
+                onboardingApi.save(onboardingPreferences, file);
+                return courseJobApi.start(request);
+            }, courseJobStatus -> desktopNavigator.showCourseJob(accountSummary, courseJobStatus));
             return;
         }
-        run("Saving preferences…", () -> api.save(preferences, file), saved -> {
+        run("Saving preferences…", () -> onboardingApi.save(onboardingPreferences, file), savedOnboardingPreferences -> {
             cv = null;
-            showSavedCv(saved.isHasCv());
+            showSavedCv(savedOnboardingPreferences.isHasCv());
             statusLabel.setText("Your preferences are saved.");
         });
     }
 
     @FXML
     private void back() {
-        navigator.showDashboard(account);
+        desktopNavigator.showDashboard(accountSummary);
     }
 
     private void showSavedCv(boolean hasCv) {
@@ -179,7 +179,7 @@ public class OnboardingController extends ScreenController {
         task.setOnFailed(event -> {
             form.setDisable(false);
             if (task.getException() instanceof ApiException error && error.getStatus() == 401) {
-                navigator.showLogin("Sign in again to continue.");
+                desktopNavigator.showLogin("Sign in again to continue.");
                 return;
             }
             statusLabel.setText(task.getException() instanceof ApiException error

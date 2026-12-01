@@ -29,7 +29,7 @@ public class DesktopApplication extends Application {
 
     private final ExecutorService executor = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(16));
-    private DesktopNavigator navigator;
+    private DesktopNavigator desktopNavigator;
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(3))
             .build();
@@ -44,11 +44,11 @@ public class DesktopApplication extends Application {
         try {
             stage.setTitle("InterviewAI");
             ApiClient apiClient = new ApiClient(URI.create(backendAddress), httpClient);
-            navigator = new DesktopNavigator(stage, new AuthApi(apiClient),
+            desktopNavigator = new DesktopNavigator(stage, new AuthApi(apiClient),
                     new HealthApi(apiClient), new DashboardApi(apiClient), executor, new OnboardingApi(apiClient),
                     new CourseJobApi(apiClient), new PracticeApi(apiClient), new ProgressApi(apiClient),
                     new ProfileApi(apiClient), new AdminApi(apiClient), backendAddress);
-            navigator.showLogin("");
+            desktopNavigator.showLogin("");
             stage.setMinWidth(420);
             stage.setMinHeight(440);
             stage.show();
@@ -62,8 +62,8 @@ public class DesktopApplication extends Application {
 
     @Override
     public void stop() {
-        if (navigator != null) {
-            navigator.dispose();
+        if (desktopNavigator != null) {
+            desktopNavigator.dispose();
         }
         executor.shutdownNow();
         httpClient.shutdownNow();

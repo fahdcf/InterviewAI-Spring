@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CvTextExtractorTest {
 
-    private final CvTextExtractor extractor = new CvTextExtractor();
+    private final CvTextExtractor cvTextExtractor = new CvTextExtractor();
 
     @Test
     void readsPdfDocxTablesAndLegacyWordDocuments() throws Exception {
@@ -39,7 +39,7 @@ class CvTextExtractorTest {
             }
             document.save(pdf);
         }
-        assertEquals("Synthetic Java experience.", extractor.extract(file("cv.pdf", pdf.toByteArray())));
+        assertEquals("Synthetic Java experience.", cvTextExtractor.extract(file("cv.pdf", pdf.toByteArray())));
 
         ByteArrayOutputStream docx = new ByteArrayOutputStream();
         try (XWPFDocument document = new XWPFDocument()) {
@@ -47,7 +47,7 @@ class CvTextExtractorTest {
             document.createTable(1, 1).getRow(0).getCell(0).setText("Java and SQL");
             document.write(docx);
         }
-        String text = extractor.extract(file("cv.docx", docx.toByteArray()));
+        String text = cvTextExtractor.extract(file("cv.docx", docx.toByteArray()));
         assertTrue(text.contains("Synthetic candidate"));
         assertTrue(text.contains("Java and SQL"));
 
@@ -57,23 +57,23 @@ class CvTextExtractorTest {
             document.getRange().insertBefore("Synthetic Word resume with Java experience.\r");
             document.write(doc);
         }
-        assertTrue(extractor.extract(file("cv.doc", doc.toByteArray())).contains("Synthetic Word resume"));
+        assertTrue(cvTextExtractor.extract(file("cv.doc", doc.toByteArray())).contains("Synthetic Word resume"));
     }
 
     @Test
     void rejectsCorruptUnsupportedEmptyAndOversizedUploads() throws Exception {
         for (String name : List.of("cv.pdf", "cv.docx", "cv.doc", "cv.txt")) {
             ResponseStatusException error = assertThrows(ResponseStatusException.class,
-                    () -> extractor.extract(file(name, "invalid".getBytes(StandardCharsets.UTF_8))));
+                    () -> cvTextExtractor.extract(file(name, "invalid".getBytes(StandardCharsets.UTF_8))));
             assertEquals(400, error.getStatusCode().value(), name);
         }
         ByteArrayOutputStream empty = new ByteArrayOutputStream();
         try (XWPFDocument document = new XWPFDocument()) {
             document.write(empty);
         }
-        assertThrows(ResponseStatusException.class, () -> extractor.extract(file("cv.docx", empty.toByteArray())));
+        assertThrows(ResponseStatusException.class, () -> cvTextExtractor.extract(file("cv.docx", empty.toByteArray())));
         ResponseStatusException tooLarge = assertThrows(ResponseStatusException.class,
-                () -> extractor.extract(file("cv.pdf", new byte[5 * 1024 * 1024 + 1])));
+                () -> cvTextExtractor.extract(file("cv.pdf", new byte[5 * 1024 * 1024 + 1])));
         assertEquals(413, tooLarge.getStatusCode().value());
     }
 
@@ -84,7 +84,7 @@ class CvTextExtractorTest {
             document.createParagraph().createRun().setText("x".repeat(3999) + "😀" + "more text");
             document.write(output);
         }
-        String text = extractor.extract(file("cv.docx", output.toByteArray()));
+        String text = cvTextExtractor.extract(file("cv.docx", output.toByteArray()));
         assertEquals(3999, text.length());
     }
 

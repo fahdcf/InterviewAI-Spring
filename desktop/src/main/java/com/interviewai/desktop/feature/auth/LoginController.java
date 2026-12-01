@@ -19,8 +19,8 @@ import java.util.concurrent.Executor;
 public class LoginController extends ScreenController {
 
     private final AuthApi authApi;
-    private final CourseJobApi courseJobs;
-    private final DesktopNavigator navigator;
+    private final CourseJobApi courseJobApi;
+    private final DesktopNavigator desktopNavigator;
     private final Executor executor;
     private final String initialMessage;
 
@@ -29,10 +29,11 @@ public class LoginController extends ScreenController {
     @FXML private PasswordField passwordField;
     @FXML private Label statusLabel;
 
-    public LoginController(AuthApi authApi, CourseJobApi courseJobs, DesktopNavigator navigator, Executor executor, String initialMessage) {
+    public LoginController(AuthApi authApi, CourseJobApi courseJobApi, DesktopNavigator desktopNavigator,
+            Executor executor, String initialMessage) {
         this.authApi = authApi;
-        this.courseJobs = courseJobs;
-        this.navigator = navigator;
+        this.courseJobApi = courseJobApi;
+        this.desktopNavigator = desktopNavigator;
         this.executor = executor;
         this.initialMessage = initialMessage;
     }
@@ -54,33 +55,33 @@ public class LoginController extends ScreenController {
         form.setDisable(true);
         passwordField.clear();
         statusLabel.setText("Signing in…");
-        Task<LoginResult> task = new Task<>() {
+        Task<LoginResult> loginTask = new Task<>() {
             @Override
             protected LoginResult call() throws Exception {
-                AccountSummary account = authApi.login(identifier, password);
-                CourseJobStatus job = account.isAdministrator() ? null : courseJobs.latest();
-                return new LoginResult(account, job);
+                AccountSummary accountSummary = authApi.login(identifier, password);
+                CourseJobStatus courseJobStatus = accountSummary.isAdministrator() ? null : courseJobApi.latest();
+                return new LoginResult(accountSummary, courseJobStatus);
             }
         };
-        task.setOnSucceeded(event -> {
-            LoginResult result = task.getValue();
-            CourseJobStatus job = result.job();
-            if (job != null && !"SUCCEEDED".equals(job.getStatus())) {
-                navigator.showCourseJob(result.account(), job);
+        loginTask.setOnSucceeded(event -> {
+            LoginResult loginResult = loginTask.getValue();
+            CourseJobStatus courseJobStatus = loginResult.job();
+            if (courseJobStatus != null && !"SUCCEEDED".equals(courseJobStatus.getStatus())) {
+                desktopNavigator.showCourseJob(loginResult.account(), courseJobStatus);
             } else {
-                navigator.showAccount(result.account());
+                desktopNavigator.showAccount(loginResult.account());
             }
         });
-        task.setOnFailed(event -> {
+        loginTask.setOnFailed(event -> {
             authApi.clearAuthentication();
             form.setDisable(false);
-            if (task.getException() instanceof ApiException error) {
+            if (loginTask.getException() instanceof ApiException error) {
                 statusLabel.setText(error.getMessage());
             } else {
                 statusLabel.setText("Could not sign in. Check the connection and try again.");
             }
         });
-        submit(task, executor);
+        submit(loginTask, executor);
     }
 
     private record LoginResult(AccountSummary account, CourseJobStatus job) {
@@ -88,7 +89,7 @@ public class LoginController extends ScreenController {
 
     @FXML
     private void onOpenCreateAccount() {
-        navigator.showRegistration();
+        desktopNavigator.showRegistration();
     }
 
     @FXML
@@ -98,6 +99,6 @@ public class LoginController extends ScreenController {
 
     @FXML
     private void onCheckConnection() {
-        navigator.showConnection();
+        desktopNavigator.showConnection();
     }
 }

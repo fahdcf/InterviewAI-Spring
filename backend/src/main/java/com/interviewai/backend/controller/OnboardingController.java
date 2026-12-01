@@ -20,28 +20,28 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/api/v1/me/onboarding")
 public class OnboardingController {
 
-    private final OnboardingService onboarding;
-    private final CvTextExtractor cvExtractor;
+    private final OnboardingService onboardingService;
+    private final CvTextExtractor cvTextExtractor;
 
-    public OnboardingController(OnboardingService onboarding, CvTextExtractor cvExtractor) {
-        this.onboarding = onboarding;
-        this.cvExtractor = cvExtractor;
+    public OnboardingController(OnboardingService onboardingService, CvTextExtractor cvTextExtractor) {
+        this.onboardingService = onboardingService;
+        this.cvTextExtractor = cvTextExtractor;
     }
 
     @GetMapping
-    public ResponseEntity<OnboardingResponse> preferences(@AuthenticationPrincipal AccountPrincipal account) {
-        int userId = account.getUserId();
-        return onboarding.find(userId)
+    public ResponseEntity<OnboardingResponse> preferences(@AuthenticationPrincipal AccountPrincipal accountPrincipal) {
+        int userId = accountPrincipal.getUserId();
+        return onboardingService.find(userId)
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public OnboardingResponse save(@AuthenticationPrincipal AccountPrincipal account,
-            @Valid @RequestPart("preferences") OnboardingRequest preferences,
+    public OnboardingResponse save(@AuthenticationPrincipal AccountPrincipal accountPrincipal,
+            @Valid @RequestPart("preferences") OnboardingRequest onboardingRequest,
             @RequestPart(value = "cv", required = false) MultipartFile cv) {
-        int userId = account.getUserId();
-        String cvText = cv == null ? null : cvExtractor.extract(cv);
-        return onboarding.save(userId, preferences, cvText);
+        int userId = accountPrincipal.getUserId();
+        String cvText = cv == null ? null : cvTextExtractor.extract(cv);
+        return onboardingService.save(userId, onboardingRequest, cvText);
     }
 }

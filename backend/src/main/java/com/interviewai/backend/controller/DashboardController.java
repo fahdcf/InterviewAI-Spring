@@ -23,36 +23,36 @@ import java.util.List;
 @RequestMapping("/api/v1")
 public class DashboardController {
 
-    private final DashboardService dashboard;
+    private final DashboardService dashboardService;
 
-    public DashboardController(DashboardService dashboard) {
-        this.dashboard = dashboard;
+    public DashboardController(DashboardService dashboardService) {
+        this.dashboardService = dashboardService;
     }
 
     @GetMapping("/dashboard")
-    public DashboardResponse dashboard(@AuthenticationPrincipal AccountPrincipal account) {
-        return dashboard.load(account.getUserId());
+    public DashboardResponse dashboard(@AuthenticationPrincipal AccountPrincipal accountPrincipal) {
+        return dashboardService.load(accountPrincipal.getUserId());
     }
 
     @GetMapping("/courses")
-    public List<CourseSummary> courses(@AuthenticationPrincipal AccountPrincipal account) {
-        return dashboard.listCourses(account.getUserId());
+    public List<CourseSummary> courses(@AuthenticationPrincipal AccountPrincipal accountPrincipal) {
+        return dashboardService.listCourses(accountPrincipal.getUserId());
     }
 
     @GetMapping("/courses/{id}")
-    public CourseSummary course(@AuthenticationPrincipal AccountPrincipal account, @PathVariable int id) {
-        return dashboard.getCourse(account.getUserId(), id);
+    public CourseSummary course(@AuthenticationPrincipal AccountPrincipal accountPrincipal, @PathVariable int id) {
+        return dashboardService.getCourse(accountPrincipal.getUserId(), id);
     }
 
     @GetMapping("/courses/{id}/chapters")
-    public List<ChapterSummary> chapters(@AuthenticationPrincipal AccountPrincipal account, @PathVariable int id) {
-        return dashboard.listChapters(account.getUserId(), id);
+    public List<ChapterSummary> chapters(@AuthenticationPrincipal AccountPrincipal accountPrincipal, @PathVariable int id) {
+        return dashboardService.listChapters(accountPrincipal.getUserId(), id);
     }
 
     @PutMapping("/me/navigation")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void saveNavigation(@AuthenticationPrincipal AccountPrincipal account,
-            @Valid @RequestBody NavigationRequest request) {
-        dashboard.saveLocation(account.getUserId(), request);
+    public void saveNavigation(@AuthenticationPrincipal AccountPrincipal accountPrincipal,
+            @Valid @RequestBody NavigationRequest navigationRequest) {
+        dashboardService.saveLocation(accountPrincipal.getUserId(), navigationRequest);
     }
 }

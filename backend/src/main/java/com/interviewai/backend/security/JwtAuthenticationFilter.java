@@ -19,15 +19,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static final Pattern BEARER = Pattern.compile(
             "Bearer ([A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)", Pattern.CASE_INSENSITIVE);
-    private final JwtService tokens;
-    private final AccountDetailsService accounts;
-    private final AuthenticationEntryPoint unauthorized;
+    private final JwtService jwtService;
+    private final AccountDetailsService accountDetailsService;
+    private final AuthenticationEntryPoint authenticationEntryPoint;
 
-    public JwtAuthenticationFilter(JwtService tokens, AccountDetailsService accounts,
-            AuthenticationEntryPoint unauthorized) {
-        this.tokens = tokens;
-        this.accounts = accounts;
-        this.unauthorized = unauthorized;
+    public JwtAuthenticationFilter(JwtService jwtService, AccountDetailsService accountDetailsService,
+            AuthenticationEntryPoint authenticationEntryPoint) {
+        this.jwtService = jwtService;
+        this.accountDetailsService = accountDetailsService;
+        this.authenticationEntryPoint = authenticationEntryPoint;
     }
 
     @Override
@@ -44,17 +44,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (headers.hasMoreElements() || !bearer.matches()) {
                 throw new BadCredentialsException("Invalid Authorization header.");
             }
-            JwtService.TokenClaims token = tokens.validate(bearer.group(1));
-            AccountPrincipal account = accounts.loadForToken(token)
+            JwtService.TokenClaims tokenClaims = jwtService.validate(bearer.group(1));
+            AccountPrincipal accountPrincipal = accountDetailsService.loadForToken(tokenClaims)
                     .orElseThrow(() -> new BadCredentialsException("Access token is no longer valid."));
             var authentication = UsernamePasswordAuthenticationToken.authenticated(
-                    account, null, account.getAuthorities());
+                    accountPrincipal, null, accountPrincipal.getAuthorities());
             var context = SecurityContextHolder.createEmptyContext();
             context.setAuthentication(authentication);
             SecurityContextHolder.setContext(context);
         } catch (JwtException | IllegalArgumentException | BadCredentialsException error) {
             SecurityContextHolder.clearContext();
-            unauthorized.commence(request, response, new BadCredentialsException("Invalid access token."));
+            authenticationEntryPoint.commence(request, response, new BadCredentialsException("Invalid access token."));
             return;
         }
 

@@ -35,9 +35,9 @@ import java.util.function.Consumer;
 
 public class ProgressController extends ScreenController {
 
-    private final AccountSummary account;
-    private final ProgressApi api;
-    private final DesktopNavigator navigator;
+    private final AccountSummary accountSummary;
+    private final ProgressApi progressApi;
+    private final DesktopNavigator desktopNavigator;
     private final Executor executor;
     private final Map<String, UUID> requestIds = new HashMap<>();
     private final Timeline countdown = new Timeline(new KeyFrame(Duration.seconds(1), event -> updateCountdowns()));
@@ -57,10 +57,11 @@ public class ProgressController extends ScreenController {
     @FXML private Button dailyClaim;
     @FXML private Button monthlyClaim;
 
-    public ProgressController(AccountSummary account, ProgressApi api, DesktopNavigator navigator, Executor executor) {
-        this.account = account;
-        this.api = api;
-        this.navigator = navigator;
+    public ProgressController(AccountSummary accountSummary, ProgressApi progressApi,
+            DesktopNavigator desktopNavigator, Executor executor) {
+        this.accountSummary = accountSummary;
+        this.progressApi = progressApi;
+        this.desktopNavigator = desktopNavigator;
         this.executor = executor;
     }
 
@@ -76,11 +77,11 @@ public class ProgressController extends ScreenController {
                         + "  ·  " + goal.currentValue() + " / " + goal.target());
             }
         });
-        goals.getSelectionModel().selectedItemProperty().addListener((observable, previous, selected) -> {
-            if (selected != null) {
-                goalName.setText(selected.name());
-                goalType.setValue(selected.type());
-                goalTarget.setText(Integer.toString(selected.target()));
+        goals.getSelectionModel().selectedItemProperty().addListener((observable, previousGoal, selectedGoal) -> {
+            if (selectedGoal != null) {
+                goalName.setText(selectedGoal.name());
+                goalType.setValue(selectedGoal.type());
+                goalTarget.setText(Integer.toString(selectedGoal.target()));
             }
         });
         countdown.setCycleCount(Timeline.INDEFINITE);
@@ -96,7 +97,7 @@ public class ProgressController extends ScreenController {
 
     @FXML
     private void refresh() {
-        run("Loading progress…", api::load, this::render);
+        run("Loading progress…", progressApi::load, this::render);
     }
 
     @FXML
@@ -106,15 +107,15 @@ public class ProgressController extends ScreenController {
 
     @FXML
     private void updateGoal() {
-        Goal selected = goals.getSelectionModel().getSelectedItem();
-        if (selected == null) {
+        Goal selectedGoal = goals.getSelectionModel().getSelectedItem();
+        if (selectedGoal == null) {
             statusLabel.setText("Select a goal to update.");
             return;
         }
-        saveGoal(selected);
+        saveGoal(selectedGoal);
     }
 
-    private void saveGoal(Goal selected) {
+    private void saveGoal(Goal selectedGoal) {
         String name = goalName.getText().strip();
         String type = goalType.getValue();
         int target;
@@ -129,10 +130,10 @@ public class ProgressController extends ScreenController {
             return;
         }
         run("Saving goal…", () -> {
-            if (selected == null) {
-                api.addGoal(name, type, target);
+            if (selectedGoal == null) {
+                progressApi.addGoal(name, type, target);
             } else {
-                api.updateGoal(selected.id(), name, type, target);
+                progressApi.updateGoal(selectedGoal.id(), name, type, target);
             }
             return null;
         }, result -> {
@@ -151,7 +152,7 @@ public class ProgressController extends ScreenController {
             return;
         }
         run("Removing goal…", () -> {
-            api.removeGoal(goal.id());
+            progressApi.removeGoal(goal.id());
             return null;
         }, result -> refresh());
     }
@@ -169,7 +170,7 @@ public class ProgressController extends ScreenController {
     private void claim(String type) {
         UUID id = requestIds.computeIfAbsent(type, key -> UUID.randomUUID());
         run("Claiming reward…", () -> {
-            api.claim(type, id);
+            progressApi.claim(type, id);
             return null;
         }, result -> {
             requestIds.remove(type);
@@ -185,30 +186,30 @@ public class ProgressController extends ScreenController {
 
     @FXML
     private void back() {
-        navigator.showDashboard(account);
+        desktopNavigator.showDashboard(accountSummary);
     }
 
-    private void render(Page page) {
-        ProgressApi.Summary summary = page.summary();
-        String accuracy = summary.answered() == 0 ? "—"
-                : Math.round(summary.correct() * 100.0 / summary.answered()) + "%";
+    private void render(Page progressPage) {
+        ProgressApi.Summary progressSummary = progressPage.summary();
+        String accuracy = progressSummary.answered() == 0 ? "—"
+                : Math.round(progressSummary.correct() * 100.0 / progressSummary.answered()) + "%";
         summaryLabel.setText(String.format("%,d XP  ·  %d day streak  ·  %s accuracy%n"
                         + "%d chapters completed  ·  %d courses  ·  %d estimated minutes",
-                summary.totalXp(), summary.streak(), accuracy, summary.completedChapters(),
-                summary.totalCourses(), summary.estimatedMinutes()));
+                progressSummary.totalXp(), progressSummary.streak(), accuracy, progressSummary.completedChapters(),
+                progressSummary.totalCourses(), progressSummary.estimatedMinutes()));
 
         XYChart.Series<String, Number> series = new XYChart.Series<>();
-        for (ProgressApi.DailyXp day : summary.recentXp()) {
-            series.getData().add(new XYChart.Data<>(day.date().substring(5), day.xp()));
+        for (ProgressApi.DailyXp dailyXp : progressSummary.recentXp()) {
+            series.getData().add(new XYChart.Data<>(dailyXp.date().substring(5), dailyXp.xp()));
         }
         xpChart.getData().clear();
         xpChart.getData().add(series);
-        goals.getItems().setAll(page.goals());
+        goals.getItems().setAll(progressPage.goals());
         rankings.getItems().clear();
-        for (ProgressApi.Ranking entry : page.leaderboard()) {
-            rankings.getItems().add(String.format("%s  ·  %,d XP", entry.username(), entry.xp()));
+        for (ProgressApi.Ranking ranking : progressPage.leaderboard()) {
+            rankings.getItems().add(String.format("%s  ·  %,d XP", ranking.username(), ranking.xp()));
         }
-        quests = page.quests();
+        quests = progressPage.quests();
         updateCountdowns();
         statusLabel.setText("");
     }
@@ -247,7 +248,7 @@ public class ProgressController extends ScreenController {
         task.setOnFailed(event -> {
             content.setDisable(false);
             if (task.getException() instanceof ApiException error && error.getStatus() == 401) {
-                navigator.showLogin("Sign in again to continue.");
+                desktopNavigator.showLogin("Sign in again to continue.");
                 return;
             }
             statusLabel.setText(task.getException() instanceof ApiException error

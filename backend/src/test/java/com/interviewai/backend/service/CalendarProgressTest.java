@@ -42,13 +42,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 @DirtiesContext
 class CalendarProgressTest {
 
-    @Autowired private AccountService accounts;
-    @Autowired private ProfileService profiles;
-    @Autowired private ProgressService progress;
-    @Autowired private QuestService quests;
-    @Autowired private JdbcTemplate jdbc;
+    @Autowired private AccountService accountService;
+    @Autowired private ProfileService profileService;
+    @Autowired private ProgressService progressService;
+    @Autowired private QuestService questService;
+    @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private AdjustableClock clock;
-    @Autowired private AccountDetailsService identities;
+    @Autowired private AccountDetailsService accountDetailsService;
 
     @AfterEach
     void clearAuthentication() {
@@ -61,23 +61,23 @@ class CalendarProgressTest {
         int userId = register();
         try {
             int course = course(userId, "First");
-            jdbc.update("""
+            jdbcTemplate.update("""
                     INSERT INTO progress (user_id, course_id, xp, last_updated)
                     VALUES (?, ?, 40, '2026-11-20 12:00:00')
                     """, userId, course);
             int chapter = chapter(course, 1, "2026-11-20 12:00:00");
             questions(chapter, 1, "2026-11-20 12:00:00");
             for (String type : List.of("QUESTIONS", "XP", "CHAPTERS", "TIME", "COURSES", "STREAK")) {
-                progress.addGoal(userId, new GoalRequest(type, type, 100));
+                progressService.addGoal(userId, new GoalRequest(type, type, 100));
             }
-            jdbc.update("UPDATE user_goals SET start_value = 99 WHERE user_id = ? AND goal_type = \'STREAK\'", userId);
-            Map<String, GoalResponse> before = goals(userId);
-            assertEquals(40, before.get("XP").startValue());
-            assertEquals(17, before.get("TIME").startValue());
-            assertEquals(99, before.get("STREAK").startValue());
-            assertEquals(1, before.get("STREAK").currentValue());
+            jdbcTemplate.update("UPDATE user_goals SET start_value = 99 WHERE user_id = ? AND goal_type = \'STREAK\'", userId);
+            Map<String, GoalResponse> goalResponsesBeforeReset = goals(userId);
+            assertEquals(40, goalResponsesBeforeReset.get("XP").startValue());
+            assertEquals(17, goalResponsesBeforeReset.get("TIME").startValue());
+            assertEquals(99, goalResponsesBeforeReset.get("STREAK").startValue());
+            assertEquals(1, goalResponsesBeforeReset.get("STREAK").currentValue());
 
-            jdbc.update("""
+            jdbcTemplate.update("""
                     INSERT INTO progress (user_id, course_id, xp, last_updated)
                     VALUES (?, ?, 100, ?)
                     """, userId, course, java.time.LocalDateTime.ofInstant(
@@ -86,21 +86,21 @@ class CalendarProgressTest {
             questions(chapter, 1, "2026-11-21 12:00:00");
             chapter(course, 2, "2026-11-21 12:00:00");
             course(userId, "Second");
-            Map<String, GoalResponse> after = goals(userId);
-            assertEquals(1, after.get("QUESTIONS").currentValue());
-            assertEquals(100, after.get("XP").currentValue());
-            assertEquals(1, after.get("CHAPTERS").currentValue());
-            assertEquals(17, after.get("TIME").currentValue());
-            assertEquals(1, after.get("COURSES").currentValue());
-            assertEquals(2, after.get("STREAK").currentValue());
-            assertEquals(100, progress.summary(userId).recentXp().getLast().xp());
-            assertEquals(2, progress.summary(userId).streak());
+            Map<String, GoalResponse> goalResponsesAfterReset = goals(userId);
+            assertEquals(1, goalResponsesAfterReset.get("QUESTIONS").currentValue());
+            assertEquals(100, goalResponsesAfterReset.get("XP").currentValue());
+            assertEquals(1, goalResponsesAfterReset.get("CHAPTERS").currentValue());
+            assertEquals(17, goalResponsesAfterReset.get("TIME").currentValue());
+            assertEquals(1, goalResponsesAfterReset.get("COURSES").currentValue());
+            assertEquals(2, goalResponsesAfterReset.get("STREAK").currentValue());
+            assertEquals(100, progressService.summary(userId).recentXp().getLast().xp());
+            assertEquals(2, progressService.summary(userId).streak());
 
             clock.set("2026-12-01T12:00:00Z");
-            assertEquals(0, progress.summary(userId).streak());
+            assertEquals(0, progressService.summary(userId).streak());
             assertEquals(0, goals(userId).get("CHAPTERS").currentValue());
         } finally {
-            profiles.deleteAccount(userId, "synthetic-calendar-password");
+            profileService.deleteAccount(userId, "synthetic-calendar-password");
         }
     }
 
@@ -111,27 +111,27 @@ class CalendarProgressTest {
         try {
             int course = course(userId, "Quest course");
             int firstChapter = chapter(course, 1, "2026-11-21 12:00:00");
-            jdbc.update("UPDATE users SET daily_quest_last_reset = '2026-11-21 12:00:00.100000' WHERE id = ?", userId);
+            jdbcTemplate.update("UPDATE users SET daily_quest_last_reset = '2026-11-21 12:00:00.100000' WHERE id = ?", userId);
             questions(firstChapter, 20, "2026-11-21 12:00:00.200000");
             assertTrue(daily(userId).available());
             assertThrows(DataIntegrityViolationException.class,
-                    () -> quests.claim(userId, "daily", "x".repeat(50)));
+                    () -> questService.claim(userId, "daily", "x".repeat(50)));
             assertTrue(daily(userId).available());
-            assertEquals(0, progress.summary(userId).totalXp());
-            assertEquals(900, quests.claim(userId, "daily", UUID.randomUUID().toString()).xpAwarded());
+            assertEquals(0, progressService.summary(userId).totalXp());
+            assertEquals(900, questService.claim(userId, "daily", UUID.randomUUID().toString()).xpAwarded());
             assertFalse(daily(userId).available());
 
             questions(firstChapter, 20, "2026-11-21 12:00:00.600000");
             clock.set("2026-11-21T12:00:00.900Z");
             assertTrue(daily(userId).available());
-            assertEquals(900, quests.claim(userId, "daily", UUID.randomUUID().toString()).xpAwarded());
+            assertEquals(900, questService.claim(userId, "daily", UUID.randomUUID().toString()).xpAwarded());
             assertFalse(daily(userId).available());
 
             for (int number = 2; number <= 12; number++) {
                 chapter(course, number, "2026-11-21 12:00:00");
             }
             assertTrue(monthly(userId).available());
-            quests.claim(userId, "monthly", UUID.randomUUID().toString());
+            questService.claim(userId, "monthly", UUID.randomUUID().toString());
             assertFalse(monthly(userId).available());
             clock.set("2026-12-01T12:00:00Z");
             assertFalse(monthly(userId).claimed());
@@ -140,10 +140,10 @@ class CalendarProgressTest {
                 chapter(course, number, "2026-12-01 12:00:00");
             }
             assertTrue(monthly(userId).available());
-            quests.claim(userId, "monthly", UUID.randomUUID().toString());
-            assertEquals(61800, progress.summary(userId).totalXp());
+            questService.claim(userId, "monthly", UUID.randomUUID().toString());
+            assertEquals(61800, progressService.summary(userId).totalXp());
         } finally {
-            profiles.deleteAccount(userId, "synthetic-calendar-password");
+            profileService.deleteAccount(userId, "synthetic-calendar-password");
         }
     }
 
@@ -161,7 +161,7 @@ class CalendarProgressTest {
             assertEquals(nextDay, reset);
             assertTrue(Duration.between(start, reset).toHours() != 24);
         } finally {
-            profiles.deleteAccount(userId, "synthetic-calendar-password");
+            profileService.deleteAccount(userId, "synthetic-calendar-password");
         }
     }
 
@@ -176,41 +176,41 @@ class CalendarProgressTest {
     }
 
     private Map<String, GoalResponse> goals(int userId) {
-        return progress.goals(userId).stream().collect(Collectors.toMap(GoalResponse::type, goal -> goal));
+        return progressService.goals(userId).stream().collect(Collectors.toMap(GoalResponse::type, goalResponse -> goalResponse));
     }
 
-    private QuestResponse daily(int userId) { return quests.list(userId).getFirst(); }
-    private QuestResponse monthly(int userId) { return quests.list(userId).getLast(); }
+    private QuestResponse daily(int userId) { return questService.list(userId).getFirst(); }
+    private QuestResponse monthly(int userId) { return questService.list(userId).getLast(); }
 
     private int register() {
-        RegisterRequest request = new RegisterRequest();
-        request.setUsername("calendar-" + UUID.randomUUID());
-        request.setPassword("synthetic-calendar-password");
-        int userId = accounts.register(request).getId();
-        var principal = identities.loadUserByUsername(request.getUsername());
+        RegisterRequest registerRequest = new RegisterRequest();
+        registerRequest.setUsername("calendar-" + UUID.randomUUID());
+        registerRequest.setPassword("synthetic-calendar-password");
+        int userId = accountService.register(registerRequest).getId();
+        var accountPrincipal = accountDetailsService.loadUserByUsername(registerRequest.getUsername());
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
-                principal, null, principal.getAuthorities()));
+                accountPrincipal, null, accountPrincipal.getAuthorities()));
         return userId;
     }
 
     private int course(int userId, String name) {
-        jdbc.update("INSERT INTO generated_courses (user_id, course_title, status) VALUES (?, ?, 'ACTIVE')", userId, name);
-        return jdbc.queryForObject("SELECT id FROM generated_courses WHERE user_id = ? AND course_title = ?",
+        jdbcTemplate.update("INSERT INTO generated_courses (user_id, course_title, status) VALUES (?, ?, 'ACTIVE')", userId, name);
+        return jdbcTemplate.queryForObject("SELECT id FROM generated_courses WHERE user_id = ? AND course_title = ?",
                 Integer.class, userId, name);
     }
 
     private int chapter(int courseId, int number, String completedAt) {
-        jdbc.update("""
+        jdbcTemplate.update("""
                 INSERT INTO chapters (course_id, chapter_number, name, status, completed_at)
                 VALUES (?, ?, 'Synthetic chapter', 'COMPLETED', ?)
                 """, courseId, number, completedAt);
-        return jdbc.queryForObject("SELECT id FROM chapters WHERE course_id = ? AND chapter_number = ?",
+        return jdbcTemplate.queryForObject("SELECT id FROM chapters WHERE course_id = ? AND chapter_number = ?",
                 Integer.class, courseId, number);
     }
 
     private void questions(int chapterId, int count, String updatedAt) {
         for (int number = 0; number < count; number++) {
-            jdbc.update("INSERT INTO questions (chapter_id, question, status, updated_at)"
+            jdbcTemplate.update("INSERT INTO questions (chapter_id, question, status, updated_at)"
                     + " VALUES (?, 'Synthetic question?', 'COMPLETED', ?)", chapterId, updatedAt);
         }
     }

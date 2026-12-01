@@ -33,40 +33,40 @@ import java.util.concurrent.Executor;
 public class DesktopNavigator {
 
     private final Stage stage;
-    private ScreenController currentScreen;
+    private ScreenController currentScreenController;
     private final AuthApi authApi;
     private final HealthApi healthApi;
     private final DashboardApi dashboardApi;
     private final OnboardingApi onboardingApi;
-    private final CourseJobApi courseJobs;
-    private final PracticeApi practice;
-    private final ProgressApi progress;
-    private final ProfileApi profile;
-    private final AdminApi admin;
+    private final CourseJobApi courseJobApi;
+    private final PracticeApi practiceApi;
+    private final ProgressApi progressApi;
+    private final ProfileApi profileApi;
+    private final AdminApi adminApi;
     private final Executor executor;
     private final String backendAddress;
 
     public DesktopNavigator(Stage stage, AuthApi authApi, HealthApi healthApi, DashboardApi dashboardApi, Executor executor,
-            OnboardingApi onboardingApi, CourseJobApi courseJobs, PracticeApi practice, ProgressApi progress,
-            ProfileApi profile, AdminApi admin, String backendAddress) {
+            OnboardingApi onboardingApi, CourseJobApi courseJobApi, PracticeApi practiceApi, ProgressApi progressApi,
+            ProfileApi profileApi, AdminApi adminApi, String backendAddress) {
         this.stage = stage;
         stage.setOnHidden(event -> dispose());
         this.authApi = authApi;
         this.healthApi = healthApi;
         this.dashboardApi = dashboardApi;
         this.onboardingApi = onboardingApi;
-        this.courseJobs = courseJobs;
-        this.practice = practice;
-        this.progress = progress;
-        this.profile = profile;
-        this.admin = admin;
+        this.courseJobApi = courseJobApi;
+        this.practiceApi = practiceApi;
+        this.progressApi = progressApi;
+        this.profileApi = profileApi;
+        this.adminApi = adminApi;
         this.executor = executor;
         this.backendAddress = backendAddress;
     }
 
     public void showLogin(String message) {
         authApi.clearAuthentication();
-        show("login-view.fxml", new LoginController(authApi, courseJobs, this, executor, message));
+        show("login-view.fxml", new LoginController(authApi, courseJobApi, this, executor, message));
     }
 
     public void showRegistration() {
@@ -74,42 +74,42 @@ public class DesktopNavigator {
         show("register-view.fxml", new RegisterController(authApi, this, executor));
     }
 
-    public void showAccount(AccountSummary account) {
-        if (account.isAdministrator()) {
-            show("admin-view.fxml", new AdminController(account, admin, authApi, this, executor));
+    public void showAccount(AccountSummary accountSummary) {
+        if (accountSummary.isAdministrator()) {
+            show("admin-view.fxml", new AdminController(accountSummary, adminApi, authApi, this, executor));
         } else {
-            showDashboard(account, true);
+            showDashboard(accountSummary, true);
         }
     }
 
-    public void showDashboard(AccountSummary account) {
-        showDashboard(account, false);
+    public void showDashboard(AccountSummary accountSummary) {
+        showDashboard(accountSummary, false);
     }
 
-    private void showDashboard(AccountSummary account, boolean onboardingWhenEmpty) {
-        show("dashboard-view.fxml", new DashboardController(account, authApi, dashboardApi, this, executor,
+    private void showDashboard(AccountSummary accountSummary, boolean onboardingWhenEmpty) {
+        show("dashboard-view.fxml", new DashboardController(accountSummary, authApi, dashboardApi, this, executor,
                 onboardingWhenEmpty));
     }
 
-    public void showOnboarding(AccountSummary account) {
-        show("onboarding-view.fxml", new OnboardingController(account, onboardingApi, courseJobs, this, executor));
+    public void showOnboarding(AccountSummary accountSummary) {
+        show("onboarding-view.fxml", new OnboardingController(accountSummary, onboardingApi, courseJobApi, this, executor));
     }
 
-    public void showCourseJob(AccountSummary account, CourseJobStatus job) {
-        show("course-waiting-view.fxml", new CourseWaitingController(account, courseJobs, this, executor, job));
+    public void showCourseJob(AccountSummary accountSummary, CourseJobStatus courseJobStatus) {
+        show("course-waiting-view.fxml", new CourseWaitingController(accountSummary, courseJobApi, this, executor, courseJobStatus));
     }
 
-    public void showPractice(AccountSummary account, int courseId, Integer chapterId, boolean review) {
+    public void showPractice(AccountSummary accountSummary, int courseId, Integer chapterId, boolean review) {
         show("practice-view.fxml",
-                new PracticeController(account, practice, this, executor, courseId, chapterId, review));
+                new PracticeController(accountSummary, practiceApi, this, executor, courseId, chapterId, review));
     }
 
-    public void showProgress(AccountSummary account) {
-        show("progress-view.fxml", new ProgressController(account, progress, this, executor));
+    public void showProgress(AccountSummary accountSummary) {
+        show("progress-view.fxml", new ProgressController(accountSummary, progressApi, this, executor));
     }
 
-    public void showProfile(AccountSummary account) {
-        show("profile-view.fxml", new ProfileController(account, profile, this, executor));
+    public void showProfile(AccountSummary accountSummary) {
+        show("profile-view.fxml", new ProfileController(accountSummary, profileApi, this, executor));
     }
 
     public void showConnection() {
@@ -124,25 +124,25 @@ public class DesktopNavigator {
     }
 
     private void disposeScreen() {
-        if (currentScreen != null) {
-            currentScreen.dispose();
+        if (currentScreenController != null) {
+            currentScreenController.dispose();
         }
     }
 
-    private void show(String view, ScreenController controller) {
+    private void show(String view, ScreenController screenController) {
         FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/" + view));
-        loader.setControllerFactory(controllerType -> controller);
+        loader.setControllerFactory(controllerType -> screenController);
         try {
             Parent root = loader.load();
             disposeScreen();
-            currentScreen = controller;
+            currentScreenController = screenController;
             if (stage.getScene() == null) {
                 stage.setScene(new Scene(root));
             } else {
                 stage.getScene().setRoot(root);
             }
         } catch (IOException error) {
-            controller.dispose();
+            screenController.dispose();
             throw new UncheckedIOException("Could not open " + view, error);
         }
     }
