@@ -18,12 +18,11 @@ import com.interviewai.backend.repository.PracticeRepository;
 import com.interviewai.backend.repository.ProgressRepository;
 import com.interviewai.backend.repository.QuestionRepository;
 import com.interviewai.backend.repository.RoleRepository;
-import com.interviewai.backend.security.AccountPrincipal;
+import com.interviewai.backend.security.AccountAuthorization;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -60,14 +59,14 @@ public class AdminService {
     private final GoalRepository goalRepository;
     private final FeedbackRepository feedbackRepository;
     private final OnboardingRepository onboardingRepository;
+    private final AccountAuthorization accountAuthorization;
     private final Clock clock;
 
     public AdminService(AccountRepository accountRepository, RoleRepository roleRepository,
-            CourseRepository courseRepository,
-            ChapterRepository chapterRepository, QuestionRepository questionRepository,
-                   ProgressRepository progressRepository,
+            CourseRepository courseRepository, ChapterRepository chapterRepository,
+            QuestionRepository questionRepository, ProgressRepository progressRepository,
             PracticeRepository practiceRepository, GoalRepository goalRepository, FeedbackRepository feedbackRepository,
-            OnboardingRepository onboardingRepository, Clock clock) {
+            OnboardingRepository onboardingRepository, AccountAuthorization accountAuthorization, Clock clock) {
         this.accountRepository = accountRepository;
         this.roleRepository = roleRepository;
         this.courseRepository = courseRepository;
@@ -78,6 +77,7 @@ public class AdminService {
         this.goalRepository = goalRepository;
         this.feedbackRepository = feedbackRepository;
         this.onboardingRepository = onboardingRepository;
+        this.accountAuthorization = accountAuthorization;
         this.clock = clock;
     }
 
@@ -116,28 +116,28 @@ public class AdminService {
     @Transactional
     @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_users')")
     public void editUser(int id, String email, String role, Boolean active) {
-        AccountPrincipal actor = currentAdmin();
-        UserAccount current = lockManagedUser(actor, id);
-        if (actor.getUserId() == id && (Boolean.FALSE.equals(active) || role != null)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Change your own access from another administrator account.");
+        UserAccount account = lockUser(id);
+        List<String> currentRoles = accountRepository.findRoles(id);
+        accountAuthorization.checkUserManagement(id, currentRoles, role, Boolean.FALSE.equals(active));
+        if (role != null && !currentRoles.equals(List.of(role))) {
+            Role requestedRole = roleRepository.findByName(role)
+                    .filter(candidate -> candidate.getName().equals(role))
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot assign this role."));
+            account.assignRole(requestedRole);
         }
-        Role requestedRole = role == null ? null : requireAssignableRole(actor, role);
         if (email != null) {
-            current.setEmail(email.isBlank() ? null : email);
+            account.setEmail(email.isBlank() ? null : email);
         }
-        if (requestedRole != null && !accountRepository.findRoles(id).equals(List.of(role))) {
-            current.assignRole(requestedRole);
-        }
-        if (active != null && active != current.isActive()) {
-            current.changeActive(active);
+        if (active != null && active != account.isActive()) {
+            account.changeActive(active);
         }
     }
 
     @Transactional
     @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_users')")
     public void reset(int id, boolean allProgress) {
-        AccountPrincipal actor = currentAdmin();
-        lockManagedUser(actor, id);
+        lockUser(id);
+        accountAuthorization.checkUserManagement(id, accountRepository.findRoles(id), null, false);
         progressRepository.resetXp(id);
         if (allProgress) {
             chapterRepository.resetProgress(id);
@@ -209,21 +209,9 @@ public class AdminService {
                dailyCounts(progressRepository.countDailyUsage(weekly)));
     }
 
-    private Role requireAssignableRole(AccountPrincipal actor, String name) {
-        if (isSuperAdmin(actor) || "CANDIDATE".equals(name)) {
-            return roleRepository.findByName(name).filter(role -> role.getName().equals(name))
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot assign this role."));
-        }
-        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot assign this role.");
-    }
-
-    private UserAccount lockManagedUser(AccountPrincipal actor, int id) {
-        UserAccount target = accountRepository.lockById(id)
+    private UserAccount lockUser(int id) {
+        return accountRepository.lockById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User unavailable."));
-        if (!isSuperAdmin(actor) && accountRepository.findRoles(id).stream().anyMatch(role -> !"CANDIDATE".equals(role))) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot manage this staff account.");
-        }
-        return target;
     }
 
     private static AdminUser toAdminUser(AccountRepository.UserSummary row, List<String> roles) {
@@ -254,14 +242,6 @@ public class AdminService {
             counts.put(row.getDay().toString(), row.getTotal());
         }
         return counts;
-    }
-
-    private AccountPrincipal currentAdmin() {
-        return (AccountPrincipal) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
-    }
-
-    private boolean isSuperAdmin(AccountPrincipal actor) {
-        return actor.getAuthorities().stream().anyMatch(authority -> "ROLE_SUPER_ADMIN".equals(authority.getAuthority()));
     }
 
     private void validateStatus(String status, String... allowed) {

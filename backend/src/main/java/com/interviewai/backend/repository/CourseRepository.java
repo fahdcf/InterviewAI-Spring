@@ -22,6 +22,9 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
     @Query(SELECT_AVAILABLE + " and c.id = :courseId")
     Optional<Course> findAvailableCourse(int userId, int courseId);
 
+    @Query("select count(c) > 0 from Course c" + AVAILABLE + " and c.id = :courseId")
+    boolean existsAvailableCourse(int userId, int courseId);
+
     int countByUserId(int userId);
     int countByStatus(String status);
 

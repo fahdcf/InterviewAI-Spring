@@ -18,7 +18,7 @@ Simple account and entity reads, queue lookups, ordered role reads, goal lookups
 | --- | --- | --- |
 | `AccountRepository` | `lockById`, `upgradePasswordHash` | Lock the user row and upgrade a hash only if it still matches the old value. |
 | `AccountRepository` | `findRoles`, `findPermissions`, `findRolesForUsers`, `findAdminUsers`, `findAdminUser`, `countNewAccounts` | Read names without loading role graphs. Batch roles for an admin page, combine counts with paged account search, and group signups by date. |
-| `CourseRepository` | `findAvailableCourses`, `findAvailableCourse`, `findAdminCourses`, `findAdminCourse` | Preserve owner and archive filters with nullable legacy statuses. Admin views page and aggregate course data with a nullable owner. |
+| `CourseRepository` | `findAvailableCourses`, `findAvailableCourse`, `existsAvailableCourse`, `findAdminCourses`, `findAdminCourse` | Preserve owner and archive filters with nullable legacy statuses. Check availability without loading the course when only access matters. Admin views page and aggregate course data with a nullable owner. |
 | `CourseRepository` | `completeIfReady`, `reopenCompleted`, `setCourseStatus`, `deleteByOwner`, `deleteCourse` | Check all chapters within the completion update, change status directly, or let the database cascade a deletion. |
 | `ChapterRepository` | `findChapters`, `ownsChapter`, `countCompletedSince` | Return chapter counts in one query, check owner and visibility, and count completions within the date range. |
 | `ChapterRepository` | `completeChapter`, `startChapter`, `resetProgress` | Preserve the first completion time, start only unstarted chapters, and reset a user's chapters in bulk. |

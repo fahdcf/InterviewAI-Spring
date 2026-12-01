@@ -25,7 +25,6 @@ import java.util.List;
 import java.util.Set;
 
 @Service
-@PreAuthorize("isAuthenticated() and principal.userId == #userId")
 public class DashboardService {
 
     private final CourseRepository courseRepository;
@@ -47,8 +46,9 @@ public class DashboardService {
     }
 
     @Transactional(readOnly = true)
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public DashboardResponse load(int userId) {
-        List<CourseSummary> courseSummaries = listCourses(userId);
+        List<CourseSummary> courseSummaries = readCourseSummaries(userId);
         List<CoursePair> coursePairs = interviewPrepRepository.findByUserIdOrderByCreatedAtDescIdDesc(userId).stream()
                 .map(pair -> new CoursePair(pair.getId(), pair.getTechnicalCourseId(), pair.getSoftSkillsCourseId()))
                 .toList();
@@ -63,27 +63,31 @@ public class DashboardService {
                 calculateStreak(activityDates(userId, progressRepository, clock), LocalDate.now(clock)));
     }
 
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public List<CourseSummary> listCourses(int userId) {
-        return courseRepository.findAvailableCourses(userId).stream().map(DashboardService::toSummary).toList();
+        return readCourseSummaries(userId);
     }
 
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public CourseSummary getCourse(int userId, int courseId) {
         return courseRepository.findAvailableCourse(userId, courseId).map(DashboardService::toSummary)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Course unavailable."));
     }
 
     @Transactional(readOnly = true)
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public List<ChapterSummary> listChapters(int userId, int courseId) {
-        getCourse(userId, courseId);
+        requireAvailableCourse(userId, courseId);
         return readChapters(courseId);
     }
 
     @Transactional
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public void saveLocation(int userId, NavigationRequest navigationRequest) {
         UserAccount account = accountService.lockActiveAccount(userId);
         int courseId = navigationRequest.getCourseId();
         Integer chapterId = navigationRequest.getChapterId();
-        getCourse(userId, courseId);
+        requireAvailableCourse(userId, courseId);
         if (chapterId != null && !chapterRepository.existsByIdAndCourseId(chapterId, courseId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter unavailable for this course.");
         }
@@ -92,6 +96,16 @@ public class DashboardService {
 
     private static CourseSummary toSummary(Course course) {
         return new CourseSummary(course.getId(), course.getTitle(), course.getStatus());
+    }
+
+    private List<CourseSummary> readCourseSummaries(int userId) {
+        return courseRepository.findAvailableCourses(userId).stream().map(DashboardService::toSummary).toList();
+    }
+
+    private void requireAvailableCourse(int userId, int courseId) {
+        if (!courseRepository.existsAvailableCourse(userId, courseId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Course unavailable.");
+        }
     }
 
     private List<ChapterSummary> readChapters(int courseId) {

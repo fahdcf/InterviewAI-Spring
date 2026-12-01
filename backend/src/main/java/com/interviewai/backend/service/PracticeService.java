@@ -58,7 +58,7 @@ public class PracticeService {
     }
 
     @Transactional(readOnly = true)
-    @PreAuthorize("isAuthenticated() and principal.userId == #userId")
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public List<PracticeQuestionResponse> questions(int userId, int chapterId, boolean review) {
         if (!chapterRepository.ownsChapter(userId, chapterId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter unavailable.");
@@ -67,16 +67,16 @@ public class PracticeService {
     }
 
     @Transactional(readOnly = true)
-    @PreAuthorize("isAuthenticated() and principal.userId == #userId")
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public List<PracticeQuestionResponse> courseReview(int userId, int courseId) {
-        if (courseRepository.findAvailableCourse(userId, courseId).isEmpty()) {
+        if (!courseRepository.existsAvailableCourse(userId, courseId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Course unavailable.");
         }
         return responses(userId, questionRepository.listCourseReview(userId, courseId));
     }
 
     @Transactional
-    @PreAuthorize("isAuthenticated() and principal.userId == #userId")
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public AttemptResponse submit(int userId, int questionId, AttemptRequest attemptRequest) {
         accountService.lockActiveAccount(userId);
         Question question = findQuestion(userId, questionId);
@@ -131,7 +131,7 @@ public class PracticeService {
         saveGrade(attempt, current, answerGrade);
     }
 
-    @PreAuthorize("isAuthenticated() and principal.userId == #userId")
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public AttemptResponse attempt(int userId, long id) {
         AnswerAttempt attempt = practiceRepository.findByUserIdAndId(userId, id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Answer unavailable."));
@@ -144,7 +144,7 @@ public class PracticeService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Question unavailable."));
     }
 
-    @PreAuthorize("isAuthenticated() and principal.userId == #userId")
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public String explain(int userId, int questionId, long attemptId) {
         Question question = findQuestion(userId, questionId);
         AnswerAttempt attempt = practiceRepository.findByUserIdAndId(userId, attemptId)

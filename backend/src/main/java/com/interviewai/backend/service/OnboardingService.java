@@ -11,7 +11,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Optional;
 
 @Service
-@PreAuthorize("isAuthenticated() and principal.userId == #userId")
 public class OnboardingService {
 
     private final OnboardingRepository onboardingRepository;
@@ -25,11 +24,13 @@ public class OnboardingService {
         this.accountService = accountService;
     }
 
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public Optional<OnboardingResponse> find(int userId) {
         return onboardingRepository.find(userId);
     }
 
     @Transactional
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public OnboardingResponse save(int userId, OnboardingRequest onboardingRequest, String cvText) {
         accountService.lockActiveAccount(userId);
         onboardingRepository.savePreferences(userId, onboardingRequest.getInterviewType(), onboardingRequest.getLanguage(),

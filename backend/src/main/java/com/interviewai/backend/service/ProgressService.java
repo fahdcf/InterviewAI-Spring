@@ -29,7 +29,6 @@ import java.util.List;
 import java.util.Map;
 
 @Service
-@PreAuthorize("isAuthenticated() and principal.userId == #userId")
 public class ProgressService {
 
     private static final List<String> ANSWERED = List.of("COMPLETED", "INCORRECT");
@@ -54,6 +53,7 @@ public class ProgressService {
     }
 
     @Transactional(readOnly = true)
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public ProgressSummary summary(int userId) {
         LocalDate today = LocalDate.now(clock);
         int answered = questionRepository.countByChapterCourseUserIdAndStatusIn(userId, ANSWERED);
@@ -70,6 +70,7 @@ public class ProgressService {
     }
 
     @Transactional(readOnly = true)
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public List<GoalResponse> goals(int userId) {
         List<GoalResponse> goalResponses = new ArrayList<>();
         for (UserGoal goal : goalRepository.findByUserIdAndActiveTrueOrderByCreatedAtAscIdAsc(userId)) {
@@ -84,6 +85,7 @@ public class ProgressService {
     }
 
     @Transactional
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public void addGoal(int userId, GoalRequest goalRequest) {
         accountService.lockActiveAccount(userId);
         goalRepository.save(new UserGoal(userId, goalRequest.name().strip(), goalRequest.type(),
@@ -91,6 +93,7 @@ public class ProgressService {
     }
 
     @Transactional
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public void updateGoal(int userId, int id, GoalRequest goalRequest) {
         accountService.lockActiveAccount(userId);
         UserGoal existing = findActiveGoal(userId, id);
@@ -100,6 +103,7 @@ public class ProgressService {
     }
 
     @Transactional
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public void removeGoal(int userId, int id) {
         accountService.lockActiveAccount(userId);
         findActiveGoal(userId, id).deactivate();

@@ -11,6 +11,7 @@ import com.interviewai.backend.service.PracticeService;
 import com.interviewai.backend.service.PracticeWorkerAccess;
 import com.interviewai.backend.security.AccountDetailsService;
 import com.interviewai.backend.security.AccountPrincipal;
+import com.interviewai.backend.service.AccountService;
 import com.interviewai.backend.service.AdminService;
 import com.interviewai.backend.service.DashboardService;
 import com.interviewai.backend.integration.ai.GeneratedChapter;
@@ -94,6 +95,7 @@ class AuthControllerTest {
     @Autowired private PracticeService practiceService;
     @Autowired private PracticeRepository practiceRepository;
     @Autowired private AccountDetailsService accountDetailsService;
+    @Autowired private AccountService accountService;
     @Autowired private AdminService adminService;
     @Autowired private DashboardService dashboardService;
     @Autowired private MockMvc mockMvc;
@@ -179,6 +181,10 @@ class AuthControllerTest {
             assertEquals(404, secondHttpClient.send(request("/chapters/" + firstChapter + "/questions", secondToken).GET().build(),
                     HttpResponse.BodyHandlers.ofString()).statusCode());
             assertEquals(404, get("/chapters/" + secondChapter + "/questions").statusCode());
+            assertEquals(200, get("/courses/" + firstCourse + "/review").statusCode());
+            assertEquals(404, get("/courses/" + secondCourse + "/review").statusCode());
+            assertEquals(404, post("/questions/" + secondQuestion + "/attempts",
+                    Map.of("mode", "LESSON", "answer", "Expected", "requestId", UUID.randomUUID().toString())).statusCode());
             CompletableFuture<HttpResponse<String>> firstAnswer = httpClient.sendAsync(writeRequest("POST",
                     "/questions/" + firstQuestion + "/attempts", Map.of("mode", "LESSON", "answer", "Expected",
                             "requestId", UUID.randomUUID().toString()), accessToken), HttpResponse.BodyHandlers.ofString());
@@ -187,6 +193,27 @@ class AuthControllerTest {
                             "requestId", UUID.randomUUID().toString()), secondToken), HttpResponse.BodyHandlers.ofString());
             assertEquals(200, firstAnswer.get(5, TimeUnit.SECONDS).statusCode());
             assertEquals(200, secondAnswer.statusCode(), secondAnswer.body());
+            long secondAttemptId = objectMapper.readTree(secondAnswer.body()).path("id").asLong();
+            assertEquals(404, get("/attempts/" + secondAttemptId).statusCode());
+            assertEquals(404, post("/questions/" + firstQuestion + "/explanations",
+                    Map.of("attemptId", Long.toString(secondAttemptId))).statusCode());
+            jdbcTemplate.update("INSERT INTO user_goals (user_id, goal_name, goal_type, target_value, start_value)"
+                    + " VALUES (?, 'Private goal', 'XP', 10, 0)", secondUser);
+            int secondGoalId = jdbcTemplate.queryForObject("SELECT id FROM user_goals WHERE user_id = ?",
+                    Integer.class, secondUser);
+            Map<String, String> goalRequest = Map.of("name", "Changed", "type", "XP", "target", "20");
+            assertEquals(404, write("PATCH", "/goals/" + secondGoalId, goalRequest).statusCode());
+            assertEquals(404, write("DELETE", "/goals/" + secondGoalId, Map.of()).statusCode());
+            jdbcTemplate.update("""
+                    INSERT INTO course_generation_jobs
+                        (user_id, request_id, status, interview_type, language, timeline, context)
+                    VALUES (?, ?, 'FAILED', 'JOB', 'ENGLISH', 'LATER', 'Synthetic interview')
+                    """, secondUser, UUID.randomUUID().toString());
+            long secondJobId = jdbcTemplate.queryForObject("SELECT id FROM course_generation_jobs WHERE user_id = ?",
+                    Long.class, secondUser);
+            assertEquals(404, get("/course-jobs/" + secondJobId).statusCode());
+            assertEquals(404, post("/course-jobs/" + secondJobId + "/retry",
+                    Map.of("requestId", UUID.randomUUID().toString())).statusCode());
             assertEquals(10, objectMapper.readTree(get("/progress").body()).path("totalXp").asInt());
             assertEquals(10, objectMapper.readTree(secondHttpClient.send(request("/progress", secondToken).GET().build(),
                     HttpResponse.BodyHandlers.ofString()).body()).path("totalXp").asInt());
@@ -745,6 +772,10 @@ class AuthControllerTest {
         assertEquals(softSkills, restored.path("activeCourseId").asInt());
         assertEquals(softSkillsChapter, restored.path("activeChapterId").asInt());
         jdbcTemplate.update("UPDATE generated_courses SET status = 'ARCHIVED' WHERE id = ?", softSkills);
+        assertEquals(404, get("/courses/" + softSkills + "/chapters").statusCode());
+        assertEquals(404, get("/courses/" + softSkills + "/review").statusCode());
+        assertEquals(404, get("/chapters/" + softSkillsChapter + "/questions").statusCode());
+        assertEquals(404, saveLocation(softSkills, softSkillsChapter).statusCode());
         JsonNode fallback = objectMapper.readTree(get("/dashboard").body());
         assertEquals(technical, fallback.path("activeCourseId").asInt());
         assertEquals(chapter, fallback.path("activeChapterId").asInt());
@@ -972,6 +1003,10 @@ class AuthControllerTest {
     void methodSecurityChecksSpringBeansAndRejectsAnotherUsersIdentity() throws Exception {
         int myId = registerAndSignIn();
         assertThrows(AuthenticationCredentialsNotFoundException.class, () -> adminService.users("%", "", "", 0));
+        assertThrows(AuthenticationCredentialsNotFoundException.class, () -> accountService.getActiveAccount(myId));
+        SecurityContextHolder.getContext().setAuthentication(
+                UsernamePasswordAuthenticationToken.authenticated(username, null, List.of()));
+        assertThrows(AccessDeniedException.class, () -> accountService.getActiveAccount(myId));
         var accountPrincipal = accountDetailsService.loadUserByUsername(username);
         authenticate(accountPrincipal);
         assertThrows(AccessDeniedException.class, () -> adminService.users("%", "", "", 0));
@@ -979,6 +1014,8 @@ class AuthControllerTest {
         assertThrows(AccessDeniedException.class, () -> adminService.changeCourse(-1, "ARCHIVED"));
         assertThrows(AccessDeniedException.class, () -> dashboardService.load(myId + 1));
         assertThrows(AccessDeniedException.class, () -> dashboardService.saveLocation(myId + 1, null));
+        assertThrows(AccessDeniedException.class, () -> accountService.getActiveAccount(myId + 1));
+        assertEquals(myId, accountService.getActiveAccount(myId).getId());
         assertTrue(dashboardService.load(myId).getCourses().isEmpty());
 
         addRole(myId, "SUPER_ADMIN");
@@ -1015,11 +1052,15 @@ class AuthControllerTest {
         assertEquals(204, post(userPath + "/xp-reset", Map.of()).statusCode());
         assertEquals(204, post(userPath + "/progress-reset", Map.of()).statusCode());
         assertEquals(403, write("PATCH", userPath, Map.of("role", "SUPER_ADMIN")).statusCode());
+        assertEquals(204, write("PATCH", userPath, Map.of("role", "CANDIDATE")).statusCode());
+        assertEquals(403, write("PATCH", userPath, Map.of("role", "candidate")).statusCode());
         assertEquals(403, write("PATCH", "/admin/users/" + viewer, Map.of("active", "false")).statusCode());
         assertEquals(403, get("/admin/courses").statusCode());
         assertEquals(403, get("/admin/overview").statusCode());
         addRole(target, "SUPER_ADMIN");
         assertEquals(403, write("PATCH", userPath, Map.of("active", "false")).statusCode());
+        assertEquals(403, post(userPath + "/xp-reset", Map.of()).statusCode());
+        assertEquals(403, post(userPath + "/progress-reset", Map.of()).statusCode());
 
         jdbcTemplate.update("DELETE FROM role_permissions WHERE role_id = ?", delegatedRole);
         grantPermission(delegatedRole, "manage_courses");
@@ -1053,7 +1094,11 @@ class AuthControllerTest {
         addRole(adminId, "SUPER_ADMIN");
         String administratorToken = accessToken;
         String userPath = "/admin/users/" + candidate;
+        String ownPath = "/admin/users/" + adminId;
 
+        assertEquals(400, write("PATCH", ownPath, Map.of("active", "false")).statusCode());
+        assertEquals(400, write("PATCH", ownPath, Map.of("role", "CANDIDATE")).statusCode());
+        assertEquals(403, write("PATCH", userPath, Map.of("role", "super_admin")).statusCode());
         assertEquals(204, write("PATCH", userPath, Map.of("active", "false")).statusCode());
         accessToken = originalToken;
         assertEquals(401, get("/me").statusCode());

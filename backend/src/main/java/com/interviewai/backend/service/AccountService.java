@@ -1,14 +1,23 @@
 package com.interviewai.backend.service;
 
+import com.interviewai.backend.dto.request.LoginRequest;
 import com.interviewai.backend.dto.request.RegisterRequest;
 import com.interviewai.backend.dto.response.AccountResponse;
+import com.interviewai.backend.dto.response.LoginResponse;
 import com.interviewai.backend.model.entity.Role;
 import com.interviewai.backend.model.entity.UserAccount;
 import com.interviewai.backend.repository.AccountRepository;
 import com.interviewai.backend.repository.RoleRepository;
 import com.interviewai.backend.security.AccountPasswordEncoder;
+import com.interviewai.backend.security.AccountPrincipal;
+import com.interviewai.backend.security.JwtService;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,12 +29,16 @@ public class AccountService {
     private final AccountRepository accountRepository;
     private final AccountPasswordEncoder accountPasswordEncoder;
     private final RoleRepository roleRepository;
+    private final AuthenticationManager authenticationManager;
+    private final JwtService jwtService;
 
-    public AccountService(AccountRepository accountRepository,
-            AccountPasswordEncoder accountPasswordEncoder, RoleRepository roleRepository) {
+    public AccountService(AccountRepository accountRepository, AccountPasswordEncoder accountPasswordEncoder,
+            RoleRepository roleRepository, AuthenticationManager authenticationManager, JwtService jwtService) {
         this.accountRepository = accountRepository;
         this.accountPasswordEncoder = accountPasswordEncoder;
         this.roleRepository = roleRepository;
+        this.authenticationManager = authenticationManager;
+        this.jwtService = jwtService;
     }
 
     @Transactional
@@ -49,11 +62,23 @@ public class AccountService {
         return responseFor(accountRepository.saveAndFlush(account));
     }
 
+    public LoginResponse signIn(LoginRequest loginRequest) {
+        Authentication authentication = authenticationManager.authenticate(UsernamePasswordAuthenticationToken.unauthenticated(
+                loginRequest.getIdentifier().strip(), loginRequest.getPassword()));
+        AccountPrincipal accountPrincipal = (AccountPrincipal) authentication.getPrincipal();
+        int userId = accountPrincipal.getUserId();
+        upgradeLegacyPassword(userId, loginRequest.getPassword());
+        AccountResponse accountResponse = responseFor(findActiveAccount(userId));
+        Jwt jwt = jwtService.issue(accountPrincipal);
+        return new LoginResponse(jwt.getTokenValue(), "Bearer", jwt.getExpiresAt(), accountResponse);
+    }
+
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public AccountResponse getActiveAccount(int userId) {
         return responseFor(findActiveAccount(userId));
     }
 
-    private AccountResponse responseFor(UserAccount account) {
+    AccountResponse responseFor(UserAccount account) {
         int userId = account.getId();
         List<String> roles = accountRepository.findRoles(userId);
         List<String> permissions = accountRepository.findPermissions(userId);
@@ -69,7 +94,7 @@ public class AccountService {
                 .orElseThrow(() -> new BadCredentialsException("Sign in again."));
     }
 
-    public void upgradeLegacyPassword(int userId, String password) {
+    private void upgradeLegacyPassword(int userId, String password) {
         UserAccount account = findActiveAccount(userId);
         String oldHash = account.getPasswordHash();
         if (accountPasswordEncoder.isLegacyHash(oldHash) && accountPasswordEncoder.fitsBcrypt(password)

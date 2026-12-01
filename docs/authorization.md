@@ -1,64 +1,34 @@
 # Authorization
 
-## Rules inherited from session authentication
+Spring Security loads roles and permissions from the existing RBAC tables for each valid JWT. `SUPER_ADMIN` becomes the `ROLE_SUPER_ADMIN` authority. Permissions such as `manage_users` keep their database names.
 
-| Previous endpoint group | Existing rule | Contextual restrictions |
-| --- | --- | --- |
-| `/admin/users`, `/admin/users/{id}`, `/admin/users/roles`, user edits, XP reset, progress reset | Super administrator or `manage_users` | Limited administrators cannot manage staff or give elevated roles. Administrators cannot change their own role or suspend themselves. |
-| `/admin/courses`, course details, status changes and deletion | Super administrator or `manage_courses` | Writes lock the owner row and keep dependent data consistent. |
-| `/admin/overview` and `/admin/analytics` | Super administrator or `view_analytics` | Read-only aggregates. |
-| Dashboard, onboarding, generation, practice, profile, progress, leaderboard, goals and quests | Any authenticated account | Controllers supply the signed-in ID. Candidate resource lookups match ownership in the database. Staff cannot delete their own accounts. |
-| Health, login, registration and public OpenAPI | Public | Login verifies credentials and the active account flag. |
+The HTTP filter permits health, registration, sign-in and public OpenAPI. Other routes require an authenticated account. Controllers get the caller's ID from `AccountPrincipal`. Protected service methods declare their own `@PreAuthorize` rule, which Spring checks before entering the method. [Spring Security method authorization](https://docs.spring.io/spring-security/reference/6.5/servlet/authorization/method-security.html)
 
-The old fallback for other `/admin/**` paths was super-administrator access. Each implemented administrative endpoint belongs to one of the three explicit groups above.
-
-## How authorization works now
-
-The database still stores accounts, roles and permissions in `users`, `roles`, `permissions`, `user_roles` and `role_permissions`. A role groups permissions. Spring Security represents each role and permission as a `GrantedAuthority`. For example, `SUPER_ADMIN` becomes `ROLE_SUPER_ADMIN` and `manage_courses` remains `manage_courses`. Use `hasRole('SUPER_ADMIN')` for the role and `hasAuthority('manage_courses')` for the permission.
-
-`SecurityFilterChain` makes health, login, registration and OpenAPI public and requires authentication elsewhere. `@EnableMethodSecurity` enables `@PreAuthorize` checks when Spring invokes a protected service bean. The expression is evaluated before the service body or its transaction runs. [Spring Security method authorization](https://docs.spring.io/spring-security/reference/6.5/servlet/authorization/method-security.html)
-
-| Spring service methods | `@PreAuthorize` expression |
+| Operation | Service rule |
 | --- | --- |
-| `AdminService.users`, `user`, `roles`, `editUser`, `reset` | `hasRole('SUPER_ADMIN') or hasAuthority('manage_users')` |
-| `AdminService.courses`, `course`, `changeCourse`, `deleteCourse` | `hasRole('SUPER_ADMIN') or hasAuthority('manage_courses')` |
-| `AdminService.overview` for both overview and analytics | `hasRole('SUPER_ADMIN') or hasAuthority('view_analytics')` |
-| `DashboardService.load`, `listCourses`, `getCourse`, `listChapters`, `saveLocation` | `isAuthenticated() and principal.userId == #userId` |
-| `OnboardingService.find`, `save` | `isAuthenticated() and principal.userId == #userId` |
-| `CourseJobService.start`, `get`, `latest` | `isAuthenticated() and principal.userId == #userId` |
-| `PracticeService.questions`, `courseReview`, `submit`, `attempt`, `explain` | `isAuthenticated() and principal.userId == #userId` |
-| `ProfileService.rename`, `changePassword`, `deleteAccount` | `isAuthenticated() and principal.userId == #userId` |
-| `ProgressService.summary`, `goals`, `addGoal`, `updateGoal`, `removeGoal` | `isAuthenticated() and principal.userId == #userId` |
-| `ProgressService.leaderboard` | `isAuthenticated()` |
-| `QuestService.list`, `claim` | `isAuthenticated() and principal.userId == #userId` |
+| Own account, dashboard, onboarding, generation, practice, profile, progress, goals and quests | `isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)` checks that the supplied ID matches the authenticated account. |
+| Leaderboard | `isAuthenticated()` |
+| Manage users, list roles and reset progress | `hasRole('SUPER_ADMIN') or hasAuthority('manage_users')` |
+| Manage courses | `hasRole('SUPER_ADMIN') or hasAuthority('manage_courses')` |
+| Read analytics | `hasRole('SUPER_ADMIN') or hasAuthority('view_analytics')` |
 
-## Ownership and contextual rules
+## Resource ownership
 
-Controllers derive the user ID from the authenticated principal. Services also compare the ID parameter to the principal. For resource requests the service queries by both resource ID and owner, keeping courses, chapters, questions, attempts, jobs, goals and claim replays scoped to that account. An administrator's access to staff actions or privileged role assignment is checked inside `AdminService` against the actual signed-in actor. Account deletion retains the administrator restriction.
+Course and chapter reads check the owner and course visibility. Navigation also checks that the chapter belongs to the selected course. Chapter listings and course review use a lightweight course existence check. Question reads and grading match the owner's visible course. Attempts are scoped to their owner, and explanations also require the attempt to match the question. Generation jobs and goals are queried by both ID and owner. Quest claim retries are scoped by user and request ID.
 
-```mermaid
-sequenceDiagram
-    participant C as Controller
-    participant P as Spring service proxy
-    participant S as Service
-    participant R as JPA repository
-    C->>P: Call with authenticated identity
-    alt Authenticated identity lacks the required permission
-        P-->>C: Access denied (403)
-    else Policy allows the call
-        P->>S: Run the service method
-        S->>R: Look up the resource for its owner
-        R-->>S: Matching resource or empty result
-        S-->>C: Result or resource unavailable (404)
-    end
-```
+These checks stay in repository queries and service transactions. The same lookup can find a resource and enforce ownership, and writes still validate the resource under the existing account lock. A resource that is missing, archived where visibility is required, or outside the caller's scope still returns `404`.
 
-| Status | Meaning |
+## Administrative account changes
+
+The permission annotation grants access to the operation. For edits and resets, the service locks the target account, reads its roles once and calls `AccountAuthorization.checkUserManagement`. A delegated administrator with `manage_users` can manage candidates and assign the `CANDIDATE` role. Staff changes and elevated assignments require `SUPER_ADMIN`. An administrator cannot suspend themselves or change their own role. User reads retain the same `manage_users` scope. Administrator self-deletion through the profile remains forbidden.
+
+## Sign-in and workers
+
+Registration and sign-in are public. Sign-in verifies credentials before returning account data or issuing a JWT. The protected `/me` account lookup uses the same self-service rule as other protected account operations. Scheduled generation and grading use their existing internal entry points without an HTTP principal. They retain ownership checks, account locks and guarded state transitions.
+
+| HTTP status | Meaning |
 | --- | --- |
-| 401 | The token is missing, invalid, expired, or belongs to an inactive account or older credential version. The desktop returns to sign-in on a protected request. |
-| 403 | A signed-in account lacks permission or fails a contextual authorization rule. |
-| 404 | The resource is absent or outside the signed-in account's scope. |
-
-Spring checks annotations when a call enters the proxied bean. Calling a helper from within the same class stays inside the bean, so service entry points enforce the policy before helpers run. Any nested calls in dashboard and job services apply the same owner rule as the outer method. Administrator course writes share a private lookup with the protected read method. Administrative user writes obtain the actor from the security context.
-
-The scheduler processes generation and grading without an HTTP principal. `SaveGeneratedCourses.save` and the package-level grading methods are trusted worker operations with no HTTP mapping. They retain account locks, ownership checks, guarded status transitions and transactions. Internal account lookup also supports registration, login and the JWT filter, while `/me` supplies the verified principal's ID.
+| 401 | Authentication is missing or invalid. |
+| 403 | The caller lacks the required permission or a contextual account rule blocks the operation. |
+| 404 | The resource is unavailable in the caller's scope. |
+| 400 | An otherwise permitted account edit attempted self-suspension or a self-role change. |

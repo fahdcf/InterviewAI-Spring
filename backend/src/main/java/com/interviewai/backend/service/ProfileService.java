@@ -14,7 +14,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
-@PreAuthorize("isAuthenticated() and principal.userId == #userId")
 public class ProfileService {
 
     private final AccountRepository accountRepository;
@@ -37,12 +36,15 @@ public class ProfileService {
     }
 
     @Transactional
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public AccountResponse rename(int userId, String username) {
-        accountService.lockActiveAccount(userId).rename(username.strip());
-        return accountService.getActiveAccount(userId);
+        UserAccount account = accountService.lockActiveAccount(userId);
+        account.rename(username.strip());
+        return accountService.responseFor(account);
     }
 
     @Transactional
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public void changePassword(int userId, String oldPassword, String newPassword) {
         UserAccount account = verifyPassword(userId, oldPassword);
         if (!accountPasswordEncoder.fitsBcrypt(newPassword)) {
@@ -52,9 +54,10 @@ public class ProfileService {
     }
 
     @Transactional
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public void deleteAccount(int userId, String password) {
-        verifyPassword(userId, password);
-        if (accountService.getActiveAccount(userId).isAdministrator()) {
+        UserAccount account = verifyPassword(userId, password);
+        if (accountService.responseFor(account).isAdministrator()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Administrator account deletion is unavailable.");
         }
         progressRepository.deleteForUser(userId);

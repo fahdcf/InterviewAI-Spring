@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Optional;
 
 @Service
-@PreAuthorize("isAuthenticated() and principal.userId == #userId")
 public class CourseJobService {
 
     private final CourseJobRepository courseJobRepository;
@@ -25,6 +24,7 @@ public class CourseJobService {
     }
 
     @Transactional
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public CourseJob start(int userId, String requestId, Long retryJobId) {
         accountService.lockActiveAccount(userId);
         Optional<GenerationJob> existing = courseJobRepository.findByUserIdAndRequestId(userId, requestId);
@@ -47,10 +47,12 @@ public class CourseJobService {
         return toResponse(courseJobRepository.findByUserIdAndRequestId(userId, requestId).orElseThrow());
     }
 
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public CourseJob get(int userId, long jobId) {
         return toResponse(requireJob(userId, jobId));
     }
 
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public Optional<CourseJob> latest(int userId) {
         return courseJobRepository.findFirstByUserIdOrderByIdDesc(userId).map(CourseJobService::toResponse);
     }

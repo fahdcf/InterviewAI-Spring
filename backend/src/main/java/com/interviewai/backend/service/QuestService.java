@@ -25,7 +25,6 @@ import java.time.ZoneOffset;
 import java.util.List;
 
 @Service
-@PreAuthorize("isAuthenticated() and principal.userId == #userId")
 public class QuestService {
 
     private final QuestRepository questRepository;
@@ -50,6 +49,7 @@ public class QuestService {
     }
 
     @Transactional(readOnly = true)
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public List<QuestResponse> list(int userId) {
         LocalDate today = LocalDate.now(clock);
         UserAccount user = accountService.findActiveAccount(userId);
@@ -57,6 +57,7 @@ public class QuestService {
     }
 
     @Transactional
+    @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public QuestClaim claim(int userId, String type, String requestId) {
         if (!"daily".equals(type) && !"monthly".equals(type)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Quest unavailable.");
