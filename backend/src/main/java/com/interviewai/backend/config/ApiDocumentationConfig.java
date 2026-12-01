@@ -27,7 +27,6 @@ public class ApiDocumentationConfig {
         return new OpenAPI().info(new Info().title("InterviewAI API").version("v1")
                 .description("""
                         Send the access token returned by login as Authorization: Bearer <access token>.
-                        Logout revokes the current access token.
                         Course jobs use QUEUED, RUNNING, SUCCEEDED, FAILED and INTERRUPTED states.
                         Attempts use QUEUED, RUNNING, GRADED and FAILED states. Poll until a terminal state.
                         Reuse the same requestId when retrying an operation after a lost response.

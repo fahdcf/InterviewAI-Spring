@@ -31,7 +31,6 @@ The database still stores accounts, roles and permissions in `users`, `roles`, `
 | `ProgressService.summary`, `goals`, `addGoal`, `updateGoal`, `removeGoal` | `isAuthenticated() and principal.userId == #userId` |
 | `ProgressService.leaderboard` | `isAuthenticated()` |
 | `QuestService.list`, `claim` | `isAuthenticated() and principal.userId == #userId` |
-| `TokenRevocationService.revoke` | `isAuthenticated() and authentication.details == #token` |
 
 ## Ownership and contextual rules
 
@@ -56,7 +55,7 @@ sequenceDiagram
 
 | Status | Meaning |
 | --- | --- |
-| 401 | Credentials are missing, invalid, expired or revoked. The desktop returns to sign-in on a protected request. |
+| 401 | The token is missing, invalid, expired, or belongs to an inactive account or older credential version. The desktop returns to sign-in on a protected request. |
 | 403 | A signed-in account lacks permission or fails a contextual authorization rule. |
 | 404 | The resource is absent or outside the signed-in account's scope. |
 

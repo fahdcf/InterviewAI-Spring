@@ -1,7 +1,6 @@
 package com.interviewai.backend.integration.ai;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.interviewai.backend.model.PracticeQuestion;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 
@@ -82,12 +81,10 @@ class ProviderHttpClientTest {
             assertTrue(gemini.generate("Synthetic prompt").path("chapters").isArray());
             GeminiCourseClient partial = new GeminiCourseClient(json, origin.resolve("/partial"), "fixture", http);
             assertThrows(CourseGenerationException.class, () -> partial.generate("Synthetic prompt"));
-            PracticeQuestion question = new PracticeQuestion(1, 1, 1, "Question?", "SHORT_ANSWER",
-                    "NOT_STARTED", "Answer", "");
             OpenRouterGradingClient grader = new OpenRouterGradingClient(json, origin.resolve("/grade"), "fixture", "fixture", http);
-            assertEquals(70, grader.grade(question, "Answer").score());
+            assertEquals(70, grader.grade("Question?", "Answer", "Answer").score());
             OpenRouterGradingClient invalid = new OpenRouterGradingClient(json, origin.resolve("/invalid"), "fixture", "fixture", http);
-            assertThrows(IOException.class, () -> invalid.grade(question, "Answer"));
+            assertThrows(IOException.class, () -> invalid.grade("Question?", "Answer", "Answer"));
         } finally {
             server.stop(0);
         }

@@ -7,8 +7,5 @@ import java.util.Optional;
 
 public interface QuestRepository extends JpaRepository<QuestClaimRecord, Long> {
 
-    Optional<QuestClaim> findByUserIdAndRequestId(int userId, String requestId);
-
-    record QuestClaim(String type, int xpAwarded) {
-    }
+    Optional<QuestClaimRecord> findByUserIdAndRequestId(int userId, String requestId);
 }

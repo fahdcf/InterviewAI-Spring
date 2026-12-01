@@ -37,4 +37,4 @@ The Docker deployment rehearsal also upgraded a V7 database to V8, reopened the 
 
 The Spring Data JPA backend uses the same Flyway V1–V8 schema. It applies any pending Flyway migrations and then validates the entity mappings against the resulting schema. A database already at V8 can be opened directly. [Persistence architecture](persistence.md)
 
-V9 adds the token revocation table and expiry index. It reuses the account credential version stored in `users.session_version`. Flyway applies V9 to existing V8 databases before Hibernate validates the schema. [JWT authentication](authentication.md)
+V9 created the token revocation table and expiry index. V10 drops that table and its index. The account credential version stays in `users.session_version`. Flyway applies each pending migration before Hibernate validates the schema. Users of the V9 backend sign in again after the upgrade because the new backend rejects the V9 token format. [JWT authentication](authentication.md)

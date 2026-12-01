@@ -6,9 +6,7 @@ import com.interviewai.backend.dto.response.AccountResponse;
 import com.interviewai.backend.dto.response.LoginResponse;
 import com.interviewai.backend.security.AccountPrincipal;
 import com.interviewai.backend.security.JwtService;
-import com.interviewai.backend.security.JwtService.TokenClaims;
 import com.interviewai.backend.service.AccountService;
-import com.interviewai.backend.service.TokenRevocationService;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -16,7 +14,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.annotation.CurrentSecurityContext;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -32,14 +29,11 @@ public class AuthController {
     private final AccountService accounts;
     private final AuthenticationManager authenticationManager;
     private final JwtService tokens;
-    private final TokenRevocationService revocations;
 
-    public AuthController(AccountService accounts, AuthenticationManager authenticationManager, JwtService tokens,
-            TokenRevocationService revocations) {
+    public AuthController(AccountService accounts, AuthenticationManager authenticationManager, JwtService tokens) {
         this.accounts = accounts;
         this.authenticationManager = authenticationManager;
         this.tokens = tokens;
-        this.revocations = revocations;
     }
 
     @PostMapping("/auth/register")
@@ -58,12 +52,6 @@ public class AuthController {
         Jwt jwt = tokens.issue(principal);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(new LoginResponse(jwt.getTokenValue(), "Bearer", jwt.getExpiresAt(), account));
-    }
-
-    @PostMapping("/auth/logout")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void logout(@CurrentSecurityContext(expression = "authentication.details") TokenClaims token) {
-        revocations.revoke(token);
     }
 
     @GetMapping("/me")

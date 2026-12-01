@@ -3,10 +3,9 @@ package com.interviewai.backend.integration;
 import com.interviewai.backend.integration.ai.CourseGenerator;
 import com.interviewai.backend.integration.ai.OpenRouterGradingClient;
 import com.interviewai.backend.integration.document.CvTextExtractor;
-import com.interviewai.backend.model.AnswerGrade;
-import com.interviewai.backend.model.CourseInput;
-import com.interviewai.backend.model.GeneratedCourse;
-import com.interviewai.backend.model.PracticeQuestion;
+import com.interviewai.backend.integration.ai.AnswerGrade;
+import com.interviewai.backend.integration.ai.CourseInput;
+import com.interviewai.backend.integration.ai.GeneratedCourse;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -67,15 +66,15 @@ class ProviderAcceptanceTest {
     @Test
     @Timeout(value = 2, unit = TimeUnit.MINUTES)
     void openRouterGradesAndExplainsSyntheticAnswers() throws Exception {
-        PracticeQuestion question = new PracticeQuestion(1, 1, 1, "What does HTTP 404 mean?",
-                "SHORT_ANSWER", "NOT_STARTED", "The server could not find the requested resource.", "");
+        String question = "What does HTTP 404 mean?";
+        String expectedAnswer = "The server could not find the requested resource.";
         String answer = "The requested resource was not found.";
         System.out.println("OpenRouter model: " + gradingModel);
         Instant start = Instant.now();
-        AnswerGrade grade = grading.grade(question, answer);
+        AnswerGrade grade = grading.grade(question, expectedAnswer, answer);
         assertTrue(grade.score() >= 0 && grade.score() <= 100);
         assertFalse(grade.explanation().isBlank());
-        assertFalse(grading.explain(question, answer).isBlank());
+        assertFalse(grading.explain(question, expectedAnswer, answer).isBlank());
         System.out.println("OpenRouter returned a score and explanation after "
                 + Duration.between(start, Instant.now()).toSeconds() + " seconds.");
     }

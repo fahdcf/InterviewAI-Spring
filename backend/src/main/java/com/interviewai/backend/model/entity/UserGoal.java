@@ -68,4 +68,15 @@ public class UserGoal {
     public int getStartValue() {
         return startValue == null ? 0 : startValue;
     }
+
+    public void update(String name, String type, int target, int startValue) {
+        this.name = name;
+        this.type = type;
+        this.target = target;
+        this.startValue = startValue;
+    }
+
+    public void deactivate() {
+        this.active = false;
+    }
 }

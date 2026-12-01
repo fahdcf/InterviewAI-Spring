@@ -5,9 +5,8 @@ import com.interviewai.backend.dto.response.GoalResponse;
 import com.interviewai.backend.dto.response.LeaderboardEntry;
 import com.interviewai.backend.dto.response.ProgressSummary;
 import com.interviewai.backend.dto.response.QuestResponse;
-import com.interviewai.backend.repository.QuestRepository.QuestClaim;
+import com.interviewai.backend.dto.response.QuestClaim;
 import com.interviewai.backend.security.AccountPrincipal;
-import com.interviewai.backend.service.AccountService;
 import com.interviewai.backend.service.ProgressService;
 import com.interviewai.backend.service.QuestService;
 import jakarta.validation.Valid;
@@ -31,65 +30,57 @@ import java.util.UUID;
 @RequestMapping("/api/v1")
 public class ProgressController {
 
-    private final AccountService accounts;
     private final ProgressService progress;
     private final QuestService quests;
 
-    public ProgressController(AccountService accounts, ProgressService progress, QuestService quests) {
-        this.accounts = accounts;
+    public ProgressController(ProgressService progress, QuestService quests) {
         this.progress = progress;
         this.quests = quests;
     }
 
     @GetMapping("/progress")
     public ProgressSummary progress(@AuthenticationPrincipal AccountPrincipal account) {
-        return progress.summary(activeUserId(account));
+        return progress.summary(account.getUserId());
     }
 
     @GetMapping("/leaderboard")
-    public List<LeaderboardEntry> leaderboard(@AuthenticationPrincipal AccountPrincipal account) {
-        activeUserId(account);
+    public List<LeaderboardEntry> leaderboard() {
         return progress.leaderboard();
     }
 
     @GetMapping("/goals")
     public List<GoalResponse> goals(@AuthenticationPrincipal AccountPrincipal account) {
-        return progress.goals(activeUserId(account));
+        return progress.goals(account.getUserId());
     }
 
     @PostMapping("/goals")
     @ResponseStatus(HttpStatus.CREATED)
     public void addGoal(@AuthenticationPrincipal AccountPrincipal account, @Valid @RequestBody GoalRequest request) {
-        progress.addGoal(activeUserId(account), request);
+        progress.addGoal(account.getUserId(), request);
     }
 
     @PatchMapping("/goals/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void updateGoal(@AuthenticationPrincipal AccountPrincipal account, @PathVariable int id,
             @Valid @RequestBody GoalRequest request) {
-        progress.updateGoal(activeUserId(account), id, request);
+        progress.updateGoal(account.getUserId(), id, request);
     }
 
     @DeleteMapping("/goals/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void removeGoal(@AuthenticationPrincipal AccountPrincipal account, @PathVariable int id) {
-        progress.removeGoal(activeUserId(account), id);
+        progress.removeGoal(account.getUserId(), id);
     }
 
     @GetMapping("/quests")
     public List<QuestResponse> quests(@AuthenticationPrincipal AccountPrincipal account) {
-        return quests.list(activeUserId(account));
+        return quests.list(account.getUserId());
     }
 
     @PostMapping("/quests/{type}/claims")
     public QuestClaim claim(@AuthenticationPrincipal AccountPrincipal account, @PathVariable String type,
             @Valid @RequestBody QuestClaimRequest request) {
-        return quests.claim(activeUserId(account), type, request.requestId().toString());
-    }
-
-    private int activeUserId(AccountPrincipal account) {
-        accounts.getActiveAccount(account.getUserId());
-        return account.getUserId();
+        return quests.claim(account.getUserId(), type, request.requestId().toString());
     }
 
     public record QuestClaimRequest(@NotNull UUID requestId) {

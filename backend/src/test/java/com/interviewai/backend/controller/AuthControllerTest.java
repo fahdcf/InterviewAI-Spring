@@ -3,9 +3,8 @@ package com.interviewai.backend.controller;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.interviewai.backend.fixture.ProviderFixtures;
-import com.interviewai.backend.model.CourseJob;
-import com.interviewai.backend.model.AnswerGrade;
-import com.interviewai.backend.model.PracticeAttempt;
+import com.interviewai.backend.integration.ai.AnswerGrade;
+
 import com.interviewai.backend.model.entity.AnswerAttempt;
 import com.interviewai.backend.repository.PracticeRepository;
 import com.interviewai.backend.service.PracticeService;
@@ -14,9 +13,9 @@ import com.interviewai.backend.security.AccountDetailsService;
 import com.interviewai.backend.security.AccountPrincipal;
 import com.interviewai.backend.service.AdminService;
 import com.interviewai.backend.service.DashboardService;
-import com.interviewai.backend.model.GeneratedChapter;
-import com.interviewai.backend.model.GeneratedCourse;
-import com.interviewai.backend.model.GeneratedQuestion;
+import com.interviewai.backend.integration.ai.GeneratedChapter;
+import com.interviewai.backend.integration.ai.GeneratedCourse;
+import com.interviewai.backend.integration.ai.GeneratedQuestion;
 import com.interviewai.backend.service.SaveGeneratedCourses;
 import org.springframework.dao.DataIntegrityViolationException;
 import com.sun.net.httpserver.HttpServer;
@@ -116,7 +115,7 @@ class AuthControllerTest {
     }
 
     @Test
-    void candidateCanRegisterSignInByEmailAndRevokeOnlyTheCurrentToken() throws Exception {
+    void candidateCanRegisterSignInByEmailAndLocalLogoutLeavesCopiedTokenValid() throws Exception {
         assertEquals(401, get("/me").statusCode());
         String email = username + "@example.com";
         HttpResponse<String> registration = post("/auth/register", registration(email));
@@ -148,15 +147,11 @@ class AuthControllerTest {
         assertEquals(403, get("/admin/overview").statusCode());
         assertEquals(403, get("/admin/users/roles").statusCode());
 
-        String firstToken = accessToken;
-        assertEquals(200, login(username, PASSWORD).statusCode());
-        String otherToken = accessToken;
-        assertNotEquals(firstToken, otherToken);
-        accessToken = firstToken;
-        assertEquals(204, post("/auth/logout", Map.of()).statusCode());
+        String copiedToken = accessToken;
+        accessToken = null;
         assertEquals(401, get("/me").statusCode());
-        assertEquals(401, post("/auth/logout", Map.of()).statusCode());
-        accessToken = otherToken;
+        accessToken = copiedToken;
+        assertEquals(404, post("/auth/logout", Map.of()).statusCode());
         assertEquals(200, get("/me").statusCode());
     }
 
@@ -343,8 +338,7 @@ class AuthControllerTest {
                 List.of(new GeneratedChapter(1, "Chapter", "Topics", List.of(validQuestion))));
         GeneratedCourse softSkills = new GeneratedCourse("Soft skills",
                 List.of(new GeneratedChapter(1, "Chapter", "Topics", List.of(invalidQuestion))));
-        CourseJob job = new CourseJob(-1, userId, "RUNNING", 95, "Saving", null, null);
-        assertThrows(DataIntegrityViolationException.class, () -> courseSaver.save(job, technical, softSkills));
+        assertThrows(DataIntegrityViolationException.class, () -> courseSaver.save(-1, userId, technical, softSkills));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM generated_courses WHERE user_id = ?",
                 Integer.class, userId));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM interview_prep WHERE user_id = ?",
@@ -359,9 +353,8 @@ class AuthControllerTest {
                 "Expected", "Explanation", List.of("Expected", "Other"));
         GeneratedCourse course = new GeneratedCourse("Course",
                 List.of(new GeneratedChapter(1, "Chapter", "Topics", List.of(question))));
-        CourseJob staleJob = new CourseJob(-1, userId, "RUNNING", 95, "Saving", null, null);
 
-        assertThrows(IllegalStateException.class, () -> courseSaver.save(staleJob, course, course));
+        assertThrows(IllegalStateException.class, () -> courseSaver.save(-1, userId, course, course));
 
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM generated_courses WHERE user_id = ?",
                 Integer.class, userId));
@@ -425,7 +418,7 @@ class AuthControllerTest {
         assertEquals("SUCCEEDED", secondPair.path("status").asText(), secondPair.toString());
         assertEquals(4, json.readTree(get("/courses").body()).size());
         assertEquals(2, json.readTree(get("/dashboard").body()).path("pairs").size());
-        assertEquals(204, post("/auth/logout", Map.of()).statusCode());
+        accessToken = null;
         assertEquals(401, get("/progress").statusCode());
     }
 
@@ -533,7 +526,7 @@ class AuthControllerTest {
         int question = addQuestion(chapter, "Explain the concept.", "SHORT_ANSWER");
         long id = practiceRepository.save(new AnswerAttempt(userId, question, UUID.randomUUID().toString(),
                 "LESSON", "Saved answer", "RUNNING")).getId();
-        PracticeAttempt inFlight = practiceRepository.findByUserIdAndId(userId, id).orElseThrow();
+        AnswerAttempt inFlight = practiceRepository.findByUserIdAndId(userId, id).orElseThrow();
         jdbc.update("DELETE FROM practice_attempts WHERE id = ?", id);
         assertThrows(IllegalStateException.class, () -> PracticeWorkerAccess.completeGrading(practiceService, inFlight,
                 new AnswerGrade(100, "Clear.", "Add examples.", "Expected explanation.")));
@@ -745,7 +738,7 @@ class AuthControllerTest {
         assertEquals(404, saveLocation(otherCourse, null).statusCode());
         assertEquals(404, saveLocation(technical, softSkillsChapter).statusCode());
         assertEquals(204, saveLocation(softSkills, softSkillsChapter).statusCode());
-        assertEquals(204, post("/auth/logout", Map.of()).statusCode());
+        accessToken = null;
         assertEquals(200, login(username, PASSWORD).statusCode());
 
         JsonNode restored = json.readTree(get("/dashboard").body());
@@ -1086,13 +1079,13 @@ class AuthControllerTest {
         int question = addQuestion(chapter, "Question?", "SHORT_ANSWER");
         long id = practiceRepository.save(new AnswerAttempt(userId, question, UUID.randomUUID().toString(),
                 "LESSON", "Saved answer", "RUNNING")).getId();
-        PracticeAttempt inFlight = practiceRepository.findByUserIdAndId(userId, id).orElseThrow();
+        AnswerAttempt inFlight = practiceRepository.findByUserIdAndId(userId, id).orElseThrow();
         jdbc.update("UPDATE users SET is_active = FALSE WHERE id = ?", userId);
         assertThrows(BadCredentialsException.class, () -> PracticeWorkerAccess.completeGrading(
                 practiceService, inFlight, new AnswerGrade(100, "Clear.", "More detail.", "Feedback.")));
         assertEquals("NOT_STARTED", jdbc.queryForObject("SELECT status FROM questions WHERE id = ?", String.class, question));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM progress WHERE user_id = ?", Integer.class, userId));
-        assertEquals("RUNNING", practiceRepository.findByUserIdAndId(userId, id).orElseThrow().status());
+        assertEquals("RUNNING", practiceRepository.findByUserIdAndId(userId, id).orElseThrow().getStatus());
     }
 
     private void authenticate(AccountPrincipal account) {

@@ -1,7 +1,7 @@
 package com.interviewai.backend.service;
 
 import com.interviewai.backend.dto.response.AccountResponse;
-import com.interviewai.backend.model.Account;
+import com.interviewai.backend.model.entity.UserAccount;
 import com.interviewai.backend.repository.AccountRepository;
 import com.interviewai.backend.repository.CourseRepository;
 import com.interviewai.backend.repository.FeedbackRepository;
@@ -36,18 +36,17 @@ public class ProfileService {
 
     @Transactional
     public AccountResponse rename(int userId, String username) {
-        accounts.lockActiveAccount(userId);
-        repository.updateUsername(userId, username.strip());
+        accounts.lockActiveAccount(userId).rename(username.strip());
         return accounts.getActiveAccount(userId);
     }
 
     @Transactional
     public void changePassword(int userId, String oldPassword, String newPassword) {
-        verifyPassword(userId, oldPassword);
+        UserAccount account = verifyPassword(userId, oldPassword);
         if (!passwords.fitsBcrypt(newPassword)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use a shorter password.");
         }
-        repository.changePassword(userId, passwords.encode(newPassword));
+        account.changePassword(passwords.encode(newPassword));
     }
 
     @Transactional
@@ -62,11 +61,11 @@ public class ProfileService {
         repository.deleteById(userId);
     }
 
-    private void verifyPassword(int userId, String password) {
-        accounts.lockActiveAccount(userId);
-        Account account = repository.findAccount(userId).orElseThrow();
+    private UserAccount verifyPassword(int userId, String password) {
+        UserAccount account = accounts.lockActiveAccount(userId);
         if (!passwords.matches(password, account.getPasswordHash())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The current password is incorrect.");
         }
+        return account;
     }
 }

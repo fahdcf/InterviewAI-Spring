@@ -44,7 +44,7 @@ The README describes provisioning the first administrator. Live-provider accepta
 
 ## Upgrade the backend
 
-Set the signing key and update the desktop with the backend when moving from the session-based version. Flyway applies V9 for access-token revocation. Build the new image, then recreate the backend container. The database and certificate volumes stay attached to their services.
+Set a signing key and update the desktop and backend together. Flyway applies V10 to remove the old token revocation table. Build the new image, then recreate the backend container. The database and certificate volumes stay attached to their services. Existing users sign in again after the upgrade. [Authentication and sign-out](authentication.md)
 
 ```powershell
 docker compose --env-file deploy/.env -f deploy/compose.yaml build backend

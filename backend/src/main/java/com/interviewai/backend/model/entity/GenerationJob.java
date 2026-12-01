@@ -66,4 +66,18 @@ public class GenerationJob {
 
     protected GenerationJob() {
     }
+
+    public Long getId() { return id; }
+    public int getUserId() { return userId; }
+    public int getProgress() { return progress; }
+    public String getStatus() { return status; }
+    public String getMessage() { return message; }
+    public String getInterviewType() { return interviewType; }
+    public String getLanguage() { return language; }
+    public String getTimeline() { return timeline; }
+    public String getContext() { return context; }
+    public String getDescription() { return description; }
+    public String getCvText() { return cvText; }
+    public Integer getTechnicalCourseId() { return technicalCourseId; }
+    public Integer getSoftSkillsCourseId() { return softSkillsCourseId; }
 }

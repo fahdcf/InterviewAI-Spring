@@ -1,9 +1,10 @@
 package com.interviewai.backend.security;
 
-import com.interviewai.backend.model.Account;
+import com.interviewai.backend.model.entity.UserAccount;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
@@ -30,19 +31,19 @@ class JwtServiceTest {
 
     @Test
     void issuesHs256AccessTokenForStableIdentityAndCredentialVersion() throws Exception {
-        var account = new AccountPrincipal(new Account(42, "test-user", "synthetic@example.test", "hash", true, 9), List.of());
-        var jwt = service.issue(account);
+        var account = new UserAccount("test-user", "synthetic@example.test", "hash");
+        ReflectionTestUtils.setField(account, "id", 42);
+        ReflectionTestUtils.setField(account, "credentialVersion", 9);
+        var jwt = service.issue(new AccountPrincipal(account, List.of()));
         assertEquals("HS256", SignedJWT.parse(jwt.getTokenValue()).getHeader().getAlgorithm().getName());
         assertEquals("42", jwt.getSubject());
         assertEquals(Duration.ofMinutes(30), Duration.between(jwt.getIssuedAt(), jwt.getExpiresAt()));
-        for (String claim : List.of("password", "passwordHash", "username", "email", "roles", "permissions")) {
+        for (String claim : List.of("password", "passwordHash", "username", "email", "roles", "permissions", "jti")) {
             assertFalse(jwt.getClaims().containsKey(claim));
         }
         var verified = service.validate(jwt.getTokenValue());
         assertEquals(42, verified.userId());
         assertEquals(9, verified.credentialVersion());
-        assertEquals(jwt.getId(), verified.tokenId());
-        assertEquals(jwt.getExpiresAt(), verified.expiresAt());
     }
 
     @Test
@@ -55,12 +56,17 @@ class JwtServiceTest {
         anotherKey[0] ^= 1;
         assertThrows(JwtException.class, () -> service.validate(sign(claims(), anotherKey)));
         assertThrows(JwtException.class, () -> service.validate(sign(claims().subject("username"), KEY)));
-        assertThrows(JwtException.class, () -> service.validate(sign(claims().id("invalid"), KEY)));
         assertThrows(JwtException.class, () -> service.validate(sign(claims().claim("credential_version", -1), KEY)));
         assertThrows(JwtException.class, () -> service.validate(sign(claims().claim("credential_version", "9"), KEY)));
         assertThrows(JwtException.class, () -> service.validate(sign(claims().claims(c -> c.remove("exp")), KEY)));
         assertThrows(JwtException.class, () -> service.validate(sign(claims().claims(c -> c.remove("iat")), KEY)));
         assertThrows(JwtException.class, () -> service.validate(sign(claims().claims(c -> c.remove("credential_version")), KEY)));
+    }
+
+    @Test
+    void rejectsTheV9TokenFormatAfterRevocationTableRemoval() {
+        String oldToken = sign(claims().id(UUID.randomUUID().toString()), KEY);
+        assertThrows(JwtException.class, () -> service.validate(oldToken));
     }
 
     @Test
@@ -74,7 +80,7 @@ class JwtServiceTest {
 
     private JwtClaimsSet.Builder claims() {
         Instant now = Instant.now();
-        return JwtClaimsSet.builder().issuer(ISSUER).subject("42").id(UUID.randomUUID().toString())
+        return JwtClaimsSet.builder().issuer(ISSUER).subject("42")
                 .issuedAt(now.minusSeconds(5)).expiresAt(now.plusSeconds(60)).claim("credential_version", 9);
     }
 

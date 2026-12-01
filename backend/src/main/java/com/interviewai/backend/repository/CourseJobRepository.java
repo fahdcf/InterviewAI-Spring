@@ -1,7 +1,5 @@
 package com.interviewai.backend.repository;
 
-import com.interviewai.backend.model.CourseInput;
-import com.interviewai.backend.model.CourseJob;
 import com.interviewai.backend.model.entity.GenerationJob;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -13,15 +11,12 @@ import java.util.Optional;
 
 public interface CourseJobRepository extends JpaRepository<GenerationJob, Long> {
 
-    Optional<CourseJob> findByUserIdAndId(int userId, long id);
-    Optional<CourseJob> findByUserIdAndRequestId(int userId, String requestId);
-    Optional<CourseJob> findFirstByUserIdAndStatusInOrderByIdDesc(int userId, List<String> statuses);
-    Optional<CourseJob> findFirstByUserIdOrderByIdDesc(int userId);
-    Optional<CourseJob> findFirstByStatusOrderByIdAsc(String status);
+    Optional<GenerationJob> findByUserIdAndId(int userId, long id);
+    Optional<GenerationJob> findByUserIdAndRequestId(int userId, String requestId);
+    Optional<GenerationJob> findFirstByUserIdOrderByIdDesc(int userId);
+    Optional<GenerationJob> findFirstByStatusOrderByIdAsc(String status);
 
-    default Optional<CourseJob> findActive(int userId) {
-        return findFirstByUserIdAndStatusInOrderByIdDesc(userId, List.of("QUEUED", "RUNNING"));
-    }
+    boolean existsByUserIdAndStatusIn(int userId, List<String> statuses);
 
     @Modifying
     @Query(value = """
@@ -41,13 +36,6 @@ public interface CourseJobRepository extends JpaRepository<GenerationJob, Long> 
             where j.id = :id and j.status = 'QUEUED'
             """)
     int start(long id);
-
-    @Query("""
-            select new com.interviewai.backend.model.CourseInput(
-                j.interviewType, j.language, j.timeline, j.context, j.description, j.cvText)
-            from GenerationJob j where j.id = :id
-            """)
-    CourseInput findInput(long id);
 
     @Transactional
     @Modifying

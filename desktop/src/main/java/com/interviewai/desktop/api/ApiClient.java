@@ -16,7 +16,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -135,20 +134,6 @@ public class ApiClient {
 
     void clearAuthentication() {
         credential.set(new Credential(null));
-    }
-
-    void revokeAccessToken() throws IOException, InterruptedException {
-        Credential current = credential.getAndSet(new Credential(null));
-        if (current.token == null) {
-            return;
-        }
-        try {
-            writeJson("POST", "/api/v1/auth/logout", Map.of(), Void.class, Duration.ofSeconds(5), current);
-        } catch (ApiException error) {
-            if (error.getStatus() != 401) {
-                throw error;
-            }
-        }
     }
 
     private HttpRequest.Builder request(String path, Credential current) {

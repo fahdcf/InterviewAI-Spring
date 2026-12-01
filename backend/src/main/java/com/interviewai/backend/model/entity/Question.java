@@ -53,4 +53,12 @@ public class Question {
         this.explanation = explanation;
         this.status = "NOT_STARTED";
     }
+
+    public Integer getId() { return id; }
+    public Chapter getChapter() { return chapter; }
+    public String getText() { return text; }
+    public String getType() { return type; }
+    public String getStatus() { return status; }
+    public String getCorrectAnswer() { return correctAnswer; }
+    public String getExplanation() { return explanation; }
 }

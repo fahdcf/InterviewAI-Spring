@@ -1,8 +1,7 @@
 package com.interviewai.backend.controller;
 
-import com.interviewai.backend.model.CourseJob;
+import com.interviewai.backend.dto.response.CourseJob;
 import com.interviewai.backend.security.AccountPrincipal;
-import com.interviewai.backend.service.AccountService;
 import com.interviewai.backend.service.CourseJobService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -23,41 +22,34 @@ import java.util.UUID;
 @RequestMapping("/api/v1/course-jobs")
 public class CourseJobController {
 
-    private final AccountService accounts;
     private final CourseJobService jobs;
 
-    public CourseJobController(AccountService accounts, CourseJobService jobs) {
-        this.accounts = accounts;
+    public CourseJobController(CourseJobService jobs) {
         this.jobs = jobs;
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.ACCEPTED)
     public CourseJob start(@AuthenticationPrincipal AccountPrincipal account, @Valid @RequestBody JobRequest request) {
-        return jobs.start(activeUserId(account), request.getRequestId().toString(), null);
+        return jobs.start(account.getUserId(), request.getRequestId().toString(), null);
     }
 
     @PostMapping("/{id}/retry")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public CourseJob retry(@AuthenticationPrincipal AccountPrincipal account, @PathVariable long id,
             @Valid @RequestBody JobRequest request) {
-        return jobs.start(activeUserId(account), request.getRequestId().toString(), id);
+        return jobs.start(account.getUserId(), request.getRequestId().toString(), id);
     }
 
     @GetMapping("/latest")
     public ResponseEntity<CourseJob> latest(@AuthenticationPrincipal AccountPrincipal account) {
-        return jobs.latest(activeUserId(account)).map(ResponseEntity::ok)
+        return jobs.latest(account.getUserId()).map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
     @GetMapping("/{id}")
     public CourseJob get(@AuthenticationPrincipal AccountPrincipal account, @PathVariable long id) {
-        return jobs.get(activeUserId(account), id);
-    }
-
-    private int activeUserId(AccountPrincipal account) {
-        accounts.getActiveAccount(account.getUserId());
-        return account.getUserId();
+        return jobs.get(account.getUserId(), id);
     }
 
     public static class JobRequest {

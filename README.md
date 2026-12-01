@@ -80,7 +80,7 @@ Short-answer grading and multiple-choice explanations send the question, expecte
 
 ## How the two apps work together
 
-- **Sign-in** uses Spring Security to verify credentials. JavaFX keeps a short-lived JWT in memory and sends it as a Bearer credential. Sign-out revokes the current token. [Authentication guide](docs/authentication.md)
+- **Sign-in** uses Spring Security to verify credentials. JavaFX sends a short-lived bearer JWT and clears it from memory on sign-out. A copied token can remain usable until it expires or the account's credentials change. [Authentication guide](docs/authentication.md)
 - **Permissions** are checked at the service layer. Candidate resource lookups use the signed-in owner's ID. [Authorization guide](docs/authorization.md)
 - **Course generation** saves a job and returns its ID. JavaFX checks the job for progress while the backend requests and validates both courses. The backend writes the pair together when both are ready.
 - **Answer submission** uses a request ID so retrying the same submission returns the existing attempt. Multiple-choice scores return immediately. JavaFX polls for short-answer grades, and the backend saves the result, progress and any XP together.
@@ -92,13 +92,14 @@ Short-answer grading and multiple-choice explanations send the question, expecte
 .\mvnw.cmd clean verify
 ```
 
-The default test run uses a disposable in-memory database and local Gemini and OpenRouter fixtures. The backend HTTP suite covers JWT sign-in, revocation, authorization, course generation, lessons, review, progress, quest rewards, and administration. Desktop tests cover connection responses and bearer requests.
+The default test run uses a disposable in-memory database and local Gemini and OpenRouter fixtures. The backend HTTP suite covers JWT sign-in, credential invalidation, authorization, course generation, lessons, review, progress, quest rewards, and administration. Desktop tests cover connection responses, bearer requests, and local sign-out.
 
 To run the backend tests against a separate MySQL database, configure `TEST_DB_URL`, `TEST_DB_USER` and `TEST_DB_PASSWORD`, then run `.\mvnw.cmd -pl backend test`. Use a disposable database since the suite inserts test accounts and changes their roles and status.
 
 Run `.\mvnw.cmd -pl desktop -Pui-tests test` from an interactive desktop to check the JavaFX views. To build the Windows desktop ZIP and runnable backend JAR, run `.\scripts\package-windows.ps1`. See the [migration status](docs/migration-status.md) and [release checklist](docs/release-checklist.md) for verification and remaining release checks.
 
-The Windows verification used Temurin JDK 21.0.11, Spring Boot 3.5.16, JavaFX 21.0.11, and MySQL 8.4.13. Flyway applies migrations through V9.
+The Windows verification used Temurin JDK 21.0.11, Spring Boot 3.5.16, JavaFX 21.0.11, and MySQL 8.4.13. Flyway applies migrations through V10. [Backend architecture](docs/architecture.md)
+
 ## API contract
 
 The backend serves its OpenAPI JSON at `/v3/api-docs` and YAML at `/v3/api-docs.yaml`. The contract includes request and response DTOs, multipart uploads, page parameters, JWT bearer authentication, errors, and job states. Read it alongside the controller methods when implementing a desktop feature. A backend test compares documented routes with the registered controllers.

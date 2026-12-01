@@ -2,9 +2,9 @@ package com.interviewai.backend.service;
 
 import com.interviewai.backend.integration.ai.CourseGenerationException;
 import com.interviewai.backend.integration.ai.CourseGenerator;
-import com.interviewai.backend.model.CourseInput;
-import com.interviewai.backend.model.CourseJob;
-import com.interviewai.backend.model.GeneratedCourse;
+import com.interviewai.backend.integration.ai.CourseInput;
+import com.interviewai.backend.model.entity.GenerationJob;
+import com.interviewai.backend.integration.ai.GeneratedCourse;
 import com.interviewai.backend.repository.CourseJobRepository;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
@@ -36,19 +36,21 @@ public class CourseGenerationWorker {
         jobs.findFirstByStatusOrderByIdAsc("QUEUED").ifPresent(this::generate);
     }
 
-    private void generate(CourseJob job) {
-        long id = job.getId();
+    private void generate(GenerationJob queued) {
+        long id = queued.getId();
         if (jobs.start(id) != 1) {
             return;
         }
         try {
-            CourseInput input = jobs.findInput(id);
+            GenerationJob job = jobs.findById(id).orElseThrow();
+            CourseInput input = new CourseInput(job.getInterviewType(), job.getLanguage(), job.getTimeline(),
+                    job.getContext(), job.getDescription(), job.getCvText());
             GeneratedCourse technical = generator.generate(input, true, step ->
                     jobs.saveProgress(id, step * 6, "Generating the technical course…"));
             GeneratedCourse softSkills = generator.generate(input, false, step ->
                     jobs.saveProgress(id, 45 + step * 6, "Generating the soft-skills course…"));
             jobs.saveProgress(id, 95, "Saving both courses…");
-            saver.save(job, technical, softSkills);
+            saver.save(id, job.getUserId(), technical, softSkills);
         } catch (CourseGenerationException error) {
             jobs.stop(id, "FAILED", error.getMessage());
         } catch (InterruptedException error) {

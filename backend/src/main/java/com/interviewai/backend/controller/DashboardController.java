@@ -5,7 +5,6 @@ import com.interviewai.backend.dto.response.ChapterSummary;
 import com.interviewai.backend.dto.response.CourseSummary;
 import com.interviewai.backend.dto.response.DashboardResponse;
 import com.interviewai.backend.security.AccountPrincipal;
-import com.interviewai.backend.service.AccountService;
 import com.interviewai.backend.service.DashboardService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -25,42 +24,35 @@ import java.util.List;
 public class DashboardController {
 
     private final DashboardService dashboard;
-    private final AccountService accounts;
 
-    public DashboardController(DashboardService dashboard, AccountService accounts) {
+    public DashboardController(DashboardService dashboard) {
         this.dashboard = dashboard;
-        this.accounts = accounts;
     }
 
     @GetMapping("/dashboard")
     public DashboardResponse dashboard(@AuthenticationPrincipal AccountPrincipal account) {
-        return dashboard.load(activeUserId(account));
+        return dashboard.load(account.getUserId());
     }
 
     @GetMapping("/courses")
     public List<CourseSummary> courses(@AuthenticationPrincipal AccountPrincipal account) {
-        return dashboard.listCourses(activeUserId(account));
+        return dashboard.listCourses(account.getUserId());
     }
 
     @GetMapping("/courses/{id}")
     public CourseSummary course(@AuthenticationPrincipal AccountPrincipal account, @PathVariable int id) {
-        return dashboard.getCourse(activeUserId(account), id);
+        return dashboard.getCourse(account.getUserId(), id);
     }
 
     @GetMapping("/courses/{id}/chapters")
     public List<ChapterSummary> chapters(@AuthenticationPrincipal AccountPrincipal account, @PathVariable int id) {
-        return dashboard.listChapters(activeUserId(account), id);
+        return dashboard.listChapters(account.getUserId(), id);
     }
 
     @PutMapping("/me/navigation")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void saveNavigation(@AuthenticationPrincipal AccountPrincipal account,
             @Valid @RequestBody NavigationRequest request) {
-        dashboard.saveLocation(activeUserId(account), request);
-    }
-
-    private int activeUserId(AccountPrincipal account) {
-        accounts.getActiveAccount(account.getUserId());
-        return account.getUserId();
+        dashboard.saveLocation(account.getUserId(), request);
     }
 }

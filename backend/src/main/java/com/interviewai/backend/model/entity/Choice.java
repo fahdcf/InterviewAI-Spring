@@ -32,4 +32,6 @@ public class Choice {
         this.question = question;
         this.text = text;
     }
+
+    public String getText() { return text; }
 }

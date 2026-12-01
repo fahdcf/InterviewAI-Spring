@@ -1,10 +1,6 @@
 package com.interviewai.backend.integration.ai;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.interviewai.backend.model.CourseInput;
-import com.interviewai.backend.model.GeneratedChapter;
-import com.interviewai.backend.model.GeneratedCourse;
-import com.interviewai.backend.model.GeneratedQuestion;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;

@@ -1,4 +1,4 @@
-package com.interviewai.backend.model;
+package com.interviewai.backend.integration.ai;
 
 import java.util.List;
 

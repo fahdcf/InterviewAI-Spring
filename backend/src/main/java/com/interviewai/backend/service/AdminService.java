@@ -4,6 +4,8 @@ import com.interviewai.backend.dto.response.AdminCourse;
 import com.interviewai.backend.dto.response.AdminOverview;
 import com.interviewai.backend.dto.response.AdminPage;
 import com.interviewai.backend.dto.response.AdminUser;
+import com.interviewai.backend.model.entity.Course;
+import com.interviewai.backend.model.entity.Role;
 import com.interviewai.backend.model.entity.UserAccount;
 import com.interviewai.backend.repository.AccountRepository;
 import com.interviewai.backend.repository.ChapterRepository;
@@ -106,7 +108,7 @@ public class AdminService {
 
     @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_users')")
     public List<String> roles() {
-        return roles.findNames();
+        return roles.findAllByOrderByNameAsc().stream().map(Role::getName).toList();
     }
 
     @Transactional
@@ -117,14 +119,12 @@ public class AdminService {
         if (actor.getUserId() == id && (Boolean.FALSE.equals(active) || role != null)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Change your own access from another administrator account.");
         }
-        if (role != null && (!isSuperAdmin(actor) && !"CANDIDATE".equals(role) || !roles.findNames().contains(role))) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot assign this role.");
-        }
+        Role requestedRole = role == null ? null : requireAssignableRole(actor, role);
         if (email != null) {
             current.setEmail(email.isBlank() ? null : email);
         }
-        if (role != null && !accounts.findRoles(id).equals(List.of(role))) {
-            current.assignRole(roles.findByName(role).orElseThrow(() -> new IllegalArgumentException("Unknown role.")));
+        if (requestedRole != null && !accounts.findRoles(id).equals(List.of(role))) {
+            current.assignRole(requestedRole);
         }
         if (active != null && active != current.isActive()) {
             current.changeActive(active);
@@ -158,11 +158,12 @@ public class AdminService {
 
     @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_courses')")
     public AdminCourse course(int id) {
-        return findCourse(id);
+        return courses.findAdminCourse(id).map(AdminService::toAdminCourse)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Course unavailable."));
     }
 
-    private AdminCourse findCourse(int id) {
-        return courses.findAdminCourse(id).map(AdminService::toAdminCourse)
+    private Course requireCourse(int id) {
+        return courses.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Course unavailable."));
     }
 
@@ -173,16 +174,16 @@ public class AdminService {
             throw new IllegalArgumentException("A course status is required.");
         }
         validateStatus(status, "ACTIVE", "ARCHIVED", "COMPLETED");
-        AdminCourse current = findCourse(id);
-        accounts.lockById(current.userId());
+        Course course = requireCourse(id);
+        accounts.lockById(course.getUserId());
         courses.setCourseStatus(id, status);
     }
 
     @Transactional
     @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_courses')")
     public void deleteCourse(int id) {
-        AdminCourse current = findCourse(id);
-        accounts.lockById(current.userId());
+        Course course = requireCourse(id);
+        accounts.lockById(course.getUserId());
         feedback.deleteForCourse(id);
         courses.deleteCourse(id);
     }
@@ -201,6 +202,14 @@ public class AdminService {
                 questions.countByStatusIn(List.of("COMPLETED", "INCORRECT")), progress.averageXp(),
                 categories(onboarding.countInterviewTypes()), categories(onboarding.countLanguages()),
                 dailyCounts(accounts.countNewAccounts(weekly)), dailyCounts(progress.countDailyUsage(weekly)));
+    }
+
+    private Role requireAssignableRole(AccountPrincipal actor, String name) {
+        if (isSuperAdmin(actor) || "CANDIDATE".equals(name)) {
+            return roles.findByName(name).filter(role -> role.getName().equals(name))
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot assign this role."));
+        }
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot assign this role.");
     }
 
     private UserAccount lockManagedUser(AccountPrincipal actor, int id) {

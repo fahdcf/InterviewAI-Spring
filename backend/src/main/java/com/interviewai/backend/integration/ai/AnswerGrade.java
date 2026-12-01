@@ -1,4 +1,4 @@
-package com.interviewai.backend.model;
+package com.interviewai.backend.integration.ai;
 
 public record AnswerGrade(int score, String strengths, String improvements, String explanation) {
 

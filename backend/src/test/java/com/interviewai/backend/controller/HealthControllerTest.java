@@ -52,7 +52,7 @@ class HealthControllerTest {
                     }
                 }
             });
-            assertTrue(paths.path("/api/v1/auth/logout").path("post").path("responses").has("204"));
+            assertFalse(paths.has("/api/v1/auth/logout"));
             assertTrue(paths.path("/api/v1/questions/{id}/attempts").path("post").path("responses").has("202"));
             assertTrue(paths.path("/api/v1/me/onboarding").path("post").path("requestBody")
                     .path("content").has("multipart/form-data"));

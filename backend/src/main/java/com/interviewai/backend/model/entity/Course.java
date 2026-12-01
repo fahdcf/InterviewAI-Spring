@@ -39,4 +39,8 @@ public class Course {
     }
 
     public Integer getId() { return id; }
+
+    public int getUserId() { return userId; }
+    public String getTitle() { return title; }
+    public String getStatus() { return status; }
 }

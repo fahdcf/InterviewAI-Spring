@@ -1,6 +1,5 @@
 package com.interviewai.backend.repository;
 
-import com.interviewai.backend.model.PracticeAttempt;
 import com.interviewai.backend.model.entity.AnswerAttempt;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -12,25 +11,19 @@ import java.util.Optional;
 
 public interface PracticeRepository extends JpaRepository<AnswerAttempt, Long> {
 
-    Optional<PracticeAttempt> findByUserIdAndId(int userId, long id);
-    Optional<PracticeAttempt> findByUserIdAndRequestId(int userId, String requestId);
-    Optional<PracticeAttempt> findFirstByStatusOrderByIdAsc(String status);
+    Optional<AnswerAttempt> findByUserIdAndId(int userId, long id);
+    Optional<AnswerAttempt> findByUserIdAndRequestId(int userId, String requestId);
+    Optional<AnswerAttempt> findFirstByStatusOrderByIdAsc(String status);
     int countByUserIdAndStatusIn(int userId, List<String> statuses);
 
-    String ATTEMPT = """
-            select new com.interviewai.backend.model.PracticeAttempt(
-                a.id, a.userId, a.questionId, a.mode, a.answer, a.status,
-                a.score, a.strengths, a.improvements, a.explanation, a.xpAwarded)
-            from AnswerAttempt a
-            """;
-
-    @Query(ATTEMPT + """
+    @Query("""
+            select a from AnswerAttempt a
             where a.id in (
                 select max(p.id) from AnswerAttempt p join Question q on q.id = p.questionId
                 where p.userId = :userId and q.chapter.course.id = :courseId group by p.questionId
             )
             """)
-    List<PracticeAttempt> latestAttempts(int userId, int courseId);
+    List<AnswerAttempt> latestAttempts(int userId, int courseId);
 
     @Transactional
     @Modifying
@@ -61,7 +54,7 @@ public interface PracticeRepository extends JpaRepository<AnswerAttempt, Long> {
             """)
     int complete(long id, int score, String strengths, String improvements, String explanation, int xp);
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query("delete from AnswerAttempt a where a.userId = :userId")
     void deleteForUser(int userId);
 }

@@ -15,8 +15,7 @@ public interface ChoiceRepository extends JpaRepository<Choice, Integer> {
             """)
     List<QuestionChoice> findCourseChoices(int courseId);
 
-    @Query("select c.text from Choice c where c.question.id = :questionId and c.text is not null order by c.id")
-    List<String> findChoices(int questionId);
+    List<Choice> findByQuestionIdAndTextIsNotNullOrderByIdAsc(int questionId);
 
     interface QuestionChoice {
         int getQuestionId();

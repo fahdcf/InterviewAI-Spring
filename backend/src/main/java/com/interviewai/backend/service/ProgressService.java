@@ -5,13 +5,13 @@ import com.interviewai.backend.dto.response.GoalResponse;
 import com.interviewai.backend.dto.response.LeaderboardEntry;
 import com.interviewai.backend.dto.response.ProgressSummary;
 import com.interviewai.backend.dto.response.ProgressSummary.DailyXp;
+import com.interviewai.backend.model.entity.ProgressEvent;
 import com.interviewai.backend.model.entity.UserGoal;
 import com.interviewai.backend.repository.ChapterRepository;
 import com.interviewai.backend.repository.CourseRepository;
 import com.interviewai.backend.repository.GoalRepository;
 import com.interviewai.backend.repository.QuestionRepository;
 import com.interviewai.backend.repository.ProgressRepository;
-import com.interviewai.backend.repository.ProgressRepository.XpEvent;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -90,18 +90,20 @@ public class ProgressService {
     @Transactional
     public void updateGoal(int userId, int id, GoalRequest goal) {
         accounts.lockActiveAccount(userId);
-        UserGoal existing = goals.findByUserIdAndIdAndActiveTrue(userId, id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Goal unavailable."));
+        UserGoal existing = findActiveGoal(userId, id);
         int startValue = existing.getType().equals(goal.type()) ? existing.getStartValue() : baseline(userId, goal.type());
-        goals.updateGoal(userId, id, goal.name().strip(), goal.type(), goal.target(), startValue);
+        existing.update(goal.name().strip(), goal.type(), goal.target(), startValue);
     }
 
     @Transactional
     public void removeGoal(int userId, int id) {
         accounts.lockActiveAccount(userId);
-        if (goals.removeGoal(userId, id) != 1) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Goal unavailable.");
-        }
+        findActiveGoal(userId, id).deactivate();
+    }
+
+    private UserGoal findActiveGoal(int userId, int id) {
+        return goals.findByUserIdAndIdAndActiveTrue(userId, id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Goal unavailable."));
     }
 
     private int baseline(int userId, String type) {
@@ -114,8 +116,7 @@ public class ProgressService {
         return switch (type) {
             case "QUESTIONS" -> questions.countByChapterCourseUserIdAndStatusIn(userId, ANSWERED);
             case "XP" -> progress.findTotalXp(userId);
-            case "CHAPTERS" -> chapters.countByCourseUserIdAndStatusAndCompletedAtGreaterThanEqual(
-                    userId, "COMPLETED", utcStart(today.withDayOfMonth(1)));
+            case "CHAPTERS" -> chapters.countCompletedSince(userId, utcStart(today.withDayOfMonth(1)));
             case "TIME" -> estimateTime(userId, questions.countByChapterCourseUserIdAndStatusIn(userId, ANSWERED));
             case "COURSES" -> courses.countByUserId(userId);
             case "STREAK" -> DashboardService.calculateStreak(DashboardService.activityDates(userId, progress, clock), today);
@@ -133,11 +134,10 @@ public class ProgressService {
         for (int day = 0; day < 7; day++) {
             totals.put(firstDay.plusDays(day), 0L);
         }
-        List<XpEvent> events = progress.findByUserIdAndLastUpdatedGreaterThanEqualOrderByLastUpdatedAscIdAsc(
-                userId, utcStart(firstDay));
-        for (XpEvent event : events) {
-            LocalDate localDate = event.lastUpdated().atOffset(ZoneOffset.UTC).atZoneSameInstant(clock.getZone()).toLocalDate();
-            totals.computeIfPresent(localDate, (date, xp) -> xp + event.points());
+        for (ProgressEvent event : progress.findRecentEvents(userId, utcStart(firstDay))) {
+            LocalDate localDate = event.getLastUpdated().atOffset(ZoneOffset.UTC)
+                    .atZoneSameInstant(clock.getZone()).toLocalDate();
+            totals.computeIfPresent(localDate, (date, xp) -> xp + event.getXp());
         }
         List<DailyXp> recent = new ArrayList<>();
         totals.forEach((date, xp) -> recent.add(new DailyXp(date.toString(), xp)));

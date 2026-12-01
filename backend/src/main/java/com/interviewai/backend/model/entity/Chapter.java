@@ -49,4 +49,7 @@ public class Chapter {
         this.description = description;
         this.status = "NOT_STARTED";
     }
+
+    public Integer getId() { return id; }
+    public Course getCourse() { return course; }
 }

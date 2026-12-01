@@ -2,8 +2,6 @@ package com.interviewai.backend.integration.ai;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.interviewai.backend.model.AnswerGrade;
-import com.interviewai.backend.model.PracticeQuestion;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -47,10 +45,10 @@ public class OpenRouterGradingClient {
         this.http = http;
     }
 
-    public AnswerGrade grade(PracticeQuestion question, String answer) throws IOException, InterruptedException {
+    public AnswerGrade grade(String question, String expectedAnswer, String answer) throws IOException, InterruptedException {
         String body = json.writeValueAsString(Map.of("model", model, "temperature", 0.3,
                 "max_tokens", 500, "response_format", Map.of("type", "json_object"),
-                "messages", messages(RUBRIC, question, answer)));
+                "messages", messages(RUBRIC, question, expectedAnswer, answer)));
         JsonNode grade = json.readTree(stripFence(complete(body)));
         if (grade == null || !grade.path("score").isIntegralNumber() || !grade.path("score").canConvertToInt()
                 || grade.path("score").asInt() < 0 || grade.path("score").asInt() > 100
@@ -62,9 +60,9 @@ public class OpenRouterGradingClient {
                 grade.path("improvements").asText(), grade.path("explanation").asText());
     }
 
-    public String explain(PracticeQuestion question, String answer) throws IOException, InterruptedException {
+    public String explain(String question, String expectedAnswer, String answer) throws IOException, InterruptedException {
         String body = json.writeValueAsString(Map.of("model", model, "temperature", 0.5, "max_tokens", 300,
-                "messages", messages(EXPLANATION_PROMPT, question, answer)));
+                "messages", messages(EXPLANATION_PROMPT, question, expectedAnswer, answer)));
         return complete(body).strip();
     }
 
@@ -76,10 +74,10 @@ public class OpenRouterGradingClient {
         return value;
     }
 
-    private List<Map<String, String>> messages(String prompt, PracticeQuestion question, String answer)
+    private List<Map<String, String>> messages(String prompt, String question, String expectedAnswer, String answer)
             throws IOException {
-        String data = json.writeValueAsString(Map.of("question", question.text(),
-                "expectedAnswer", question.correctAnswer(), "candidateAnswer", answer));
+        String data = json.writeValueAsString(Map.of("question", question,
+                "expectedAnswer", expectedAnswer, "candidateAnswer", answer));
         return List.of(Map.of("role", "system", "content", prompt), Map.of("role", "user", "content", data));
     }
 

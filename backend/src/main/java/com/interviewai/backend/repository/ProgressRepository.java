@@ -12,7 +12,11 @@ import java.util.List;
 
 public interface ProgressRepository extends JpaRepository<ProgressEvent, Integer> {
 
-    List<XpEvent> findByUserIdAndLastUpdatedGreaterThanEqualOrderByLastUpdatedAscIdAsc(int userId, LocalDateTime start);
+    @Query("""
+            select p from ProgressEvent p where p.userId = :userId and p.lastUpdated >= :start
+            order by p.lastUpdated, p.id
+            """)
+    List<ProgressEvent> findRecentEvents(int userId, LocalDateTime start);
 
     int countByUserIdAndXpGreaterThan(int userId, int xp);
 
@@ -50,13 +54,7 @@ public interface ProgressRepository extends JpaRepository<ProgressEvent, Integer
     @Query("update ProgressEvent p set p.xp = 0 where p.userId = :userId")
     void resetXp(int userId);
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query("delete from ProgressEvent p where p.userId = :userId")
     void deleteForUser(int userId);
-
-    record XpEvent(LocalDateTime lastUpdated, Integer xp) {
-        public int points() {
-            return xp == null ? 0 : xp;
-        }
-    }
 }

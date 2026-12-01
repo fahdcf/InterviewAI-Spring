@@ -37,4 +37,7 @@ public class ProgressEvent {
         this.courseId = courseId;
         this.xp = xp;
     }
+
+    public LocalDateTime getLastUpdated() { return lastUpdated; }
+    public int getXp() { return xp == null ? 0 : xp; }
 }

@@ -68,4 +68,15 @@ public class AnswerAttempt {
     }
 
     public Long getId() { return id; }
+
+    public int getUserId() { return userId; }
+    public int getQuestionId() { return questionId; }
+    public int getXpAwarded() { return xpAwarded; }
+    public Integer getScore() { return score; }
+    public String getMode() { return mode; }
+    public String getAnswer() { return answer; }
+    public String getStatus() { return status; }
+    public String getStrengths() { return strengths; }
+    public String getImprovements() { return improvements; }
+    public String getExplanation() { return explanation; }
 }

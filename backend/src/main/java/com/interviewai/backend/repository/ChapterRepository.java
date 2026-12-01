@@ -26,9 +26,14 @@ public interface ChapterRepository extends JpaRepository<Chapter, Integer> {
             """)
     boolean ownsChapter(int userId, int chapterId);
 
+    boolean existsByIdAndCourseId(int id, int courseId);
     int countByStatus(String status);
     int countByCourseUserIdAndStatus(int userId, String status);
-    int countByCourseUserIdAndStatusAndCompletedAtGreaterThanEqual(int userId, String status, LocalDateTime start);
+    @Query("""
+            select count(c) from Chapter c
+            where c.course.userId = :userId and c.status = 'COMPLETED' and c.completedAt >= :start
+            """)
+    int countCompletedSince(int userId, LocalDateTime start);
 
     @Modifying
     @Query("""

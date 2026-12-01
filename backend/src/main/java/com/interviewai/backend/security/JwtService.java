@@ -20,7 +20,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
-import java.util.UUID;
 
 @Service
 public class JwtService {
@@ -59,7 +58,6 @@ public class JwtService {
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(issuer)
                 .subject(Integer.toString(account.getUserId()))
-                .id(UUID.randomUUID().toString())
                 .issuedAt(now)
                 .expiresAt(now.plus(lifetime))
                 .claim(CREDENTIAL_VERSION, account.getCredentialVersion())
@@ -80,15 +78,15 @@ public class JwtService {
         }
         long credentialVersion = ((Number) version).longValue();
         String subject = jwt.getSubject();
-        String tokenId = jwt.getId();
-        if (subject == null || tokenId == null || credentialVersion < 0 || credentialVersion > Integer.MAX_VALUE) {
+        // V9 tokens cannot be reused after the revocation table is dropped.
+        if (subject == null || jwt.getClaims().containsKey("jti") || credentialVersion < 0
+                || credentialVersion > Integer.MAX_VALUE) {
             throw new JwtException("Invalid access token claims.");
         }
         try {
             int userId = Integer.parseInt(subject);
-            if (userId > 0 && subject.equals(Integer.toString(userId))
-                    && UUID.fromString(tokenId).toString().equals(tokenId)) {
-                return new TokenClaims(userId, (int) credentialVersion, tokenId, expiresAt);
+            if (userId > 0 && subject.equals(Integer.toString(userId))) {
+                return new TokenClaims(userId, (int) credentialVersion);
             }
         } catch (IllegalArgumentException ignored) {
             // A signed token must still have the expected claim format.
@@ -96,6 +94,6 @@ public class JwtService {
         throw new JwtException("Invalid access token claims.");
     }
 
-    public record TokenClaims(int userId, int credentialVersion, String tokenId, Instant expiresAt) {
+    public record TokenClaims(int userId, int credentialVersion) {
     }
 }

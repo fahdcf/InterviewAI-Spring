@@ -24,7 +24,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -37,6 +36,7 @@ class AuthApiTest {
     private final AtomicReference<String> cookie = new AtomicReference<>();
     private final AtomicReference<String> body = new AtomicReference<>();
     private final AtomicInteger status = new AtomicInteger(200);
+    private final AtomicInteger requests = new AtomicInteger();
     private HttpServer server;
     private HttpClient http;
     private ApiClient client;
@@ -48,7 +48,6 @@ class AuthApiTest {
     void startServer() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/api/v1/auth/login", exchange -> reply(exchange, 200, loginJson()));
-        server.createContext("/api/v1/auth/logout", exchange -> reply(exchange, status.get(), "{}"));
         server.createContext("/api/v1/test", exchange -> reply(exchange, status.get(), "{}"));
         server.start();
         http = HttpClient.newHttpClient();
@@ -95,19 +94,15 @@ class AuthApiTest {
     }
 
     @Test
-    void logoutSendsTheCurrentTokenAndClearsItEvenWhenRevocationFails() throws Exception {
+    void logoutClearsTheLocalTokenWithoutAnHttpRequest() throws Exception {
         auth.login("candidate", "example-password");
-        status.set(204);
-        assertTrue(auth.logout());
-        assertEquals("Bearer " + TOKEN, authorization.get());
-        status.set(200);
         client.getJson("/api/v1/test");
-        assertNull(authorization.get());
+        assertEquals("Bearer " + TOKEN, authorization.get());
 
-        auth.login("candidate", "example-password");
-        status.set(503);
-        assertFalse(auth.logout());
-        status.set(200);
+        int requestsBeforeLogout = requests.get();
+        auth.logout();
+        assertEquals(requestsBeforeLogout, requests.get());
+
         client.getJson("/api/v1/test");
         assertNull(authorization.get());
     }
@@ -173,6 +168,7 @@ class AuthApiTest {
 
     private void reply(HttpExchange exchange, int code, String response) throws IOException {
         try (exchange) {
+            requests.incrementAndGet();
             authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
             cookie.set(exchange.getRequestHeaders().getFirst("Cookie"));
             body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));

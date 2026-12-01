@@ -563,7 +563,7 @@ class DesktopViewsTest {
                     : """
                       {"id":1,"username":"Candidate","administrator":false,"roles":["CANDIDATE"],"permissions":[]}
                       """);
-            case "/api/v1/auth/logout", "/api/v1/me/onboarding", "/api/v1/course-jobs/latest",
+            case "/api/v1/me/onboarding", "/api/v1/course-jobs/latest",
                     "/api/v1/me/navigation" -> null;
             case "/api/v1/dashboard" -> """
                     {"courses":[{"id":1,"title":"Synthetic course","status":"ACTIVE"}],"pairs":[],

@@ -49,7 +49,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     .orElseThrow(() -> new BadCredentialsException("Access token is no longer valid."));
             var authentication = UsernamePasswordAuthenticationToken.authenticated(
                     account, null, account.getAuthorities());
-            authentication.setDetails(token);
             var context = SecurityContextHolder.createEmptyContext();
             context.setAuthentication(authentication);
             SecurityContextHolder.setContext(context);

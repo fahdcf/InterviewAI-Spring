@@ -39,7 +39,6 @@ class RestartRecoveryTest {
         String username = "restart-" + UUID.randomUUID();
         JdbcTemplate jdbc;
         int userId;
-        String revokedToken;
         String activeToken;
         try (HttpClient http = HttpClient.newHttpClient()) {
             try (ConfigurableApplicationContext first = start(origin)) {
@@ -49,11 +48,7 @@ class RestartRecoveryTest {
                 userId = first.getBean(AccountService.class).register(registration).getId();
                 var principal = first.getBean(AccountDetailsService.class).loadUserByUsername(username);
                 JwtService tokens = first.getBean(JwtService.class);
-                revokedToken = tokens.issue(principal).getTokenValue();
                 activeToken = tokens.issue(principal).getTokenValue();
-                assertEquals(204, http.send(request(first, "/auth/logout", revokedToken)
-                        .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.discarding())
-                        .statusCode());
                 Environment configuration = first.getEnvironment();
                 jdbc = new JdbcTemplate(new DriverManagerDataSource(
                         configuration.getProperty("spring.datasource.url"),
@@ -75,28 +70,26 @@ class RestartRecoveryTest {
             long runningAttempt = addAttempt(jdbc, userId, question, "RUNNING");
             long queuedAttempt = addAttempt(jdbc, userId, question, "QUEUED");
             try (ConfigurableApplicationContext restarted = start(origin)) {
-                assertEquals(401, http.send(request(restarted, "/me", revokedToken).GET().build(),
-                        HttpResponse.BodyHandlers.discarding()).statusCode());
                 assertEquals(200, http.send(request(restarted, "/me", activeToken).GET().build(),
                         HttpResponse.BodyHandlers.discarding()).statusCode());
                 CourseJobRepository jobs = restarted.getBean(CourseJobRepository.class);
                 PracticeRepository attempts = restarted.getBean(PracticeRepository.class);
                 assertEquals("INTERRUPTED", jobs.findByUserIdAndId(userId, runningJob).orElseThrow().getStatus());
-                assertEquals("FAILED", attempts.findByUserIdAndId(userId, runningAttempt).orElseThrow().status());
+                assertEquals("FAILED", attempts.findByUserIdAndId(userId, runningAttempt).orElseThrow().getStatus());
                 boolean finished = false;
                 for (int check = 0; check < 100; check++) {
                     finished = jobs.findByUserIdAndId(userId, queuedJob).orElseThrow().getStatus().equals("SUCCEEDED")
-                            && attempts.findByUserIdAndId(userId, queuedAttempt).orElseThrow().status().equals("GRADED");
+                            && attempts.findByUserIdAndId(userId, queuedAttempt).orElseThrow().getStatus().equals("GRADED");
                     if (finished) {
                         break;
                     }
                     Thread.sleep(100);
                 }
                 assertTrue(finished, "Saved queued work did not finish after restart.");
-                assertEquals(10, attempts.findByUserIdAndId(userId, queuedAttempt).orElseThrow().xpAwarded());
+                assertEquals(10, attempts.findByUserIdAndId(userId, queuedAttempt).orElseThrow().getXpAwarded());
                 assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM generated_courses WHERE user_id = ?",
                         Integer.class, userId));
-                assertEquals("mostly correct", attempts.findByUserIdAndId(userId, runningAttempt).orElseThrow().answer());
+                assertEquals("mostly correct", attempts.findByUserIdAndId(userId, runningAttempt).orElseThrow().getAnswer());
                 var account = restarted.getBean(AccountDetailsService.class).loadUserByUsername(username);
                 SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                         account, null, account.getAuthorities()));

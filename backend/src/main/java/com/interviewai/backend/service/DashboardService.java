@@ -5,8 +5,8 @@ import com.interviewai.backend.dto.response.ChapterSummary;
 import com.interviewai.backend.dto.response.CoursePair;
 import com.interviewai.backend.dto.response.CourseSummary;
 import com.interviewai.backend.dto.response.DashboardResponse;
+import com.interviewai.backend.model.entity.Course;
 import com.interviewai.backend.model.entity.UserAccount;
-import com.interviewai.backend.repository.AccountRepository;
 import com.interviewai.backend.repository.ChapterRepository;
 import com.interviewai.backend.repository.CourseRepository;
 import com.interviewai.backend.repository.InterviewPrepRepository;
@@ -29,13 +29,13 @@ import java.util.Set;
 public class DashboardService {
 
     private final CourseRepository courses;
-    private final AccountRepository accounts;
+    private final AccountService accounts;
     private final ChapterRepository chapters;
     private final InterviewPrepRepository pairs;
     private final ProgressRepository progress;
     private final Clock clock;
 
-    public DashboardService(CourseRepository courses, AccountRepository accounts, ChapterRepository chapters,
+    public DashboardService(CourseRepository courses, AccountService accounts, ChapterRepository chapters,
             InterviewPrepRepository pairs, ProgressRepository progress, Clock clock) {
         this.courses = courses;
         this.accounts = accounts;
@@ -47,11 +47,11 @@ public class DashboardService {
 
     @Transactional(readOnly = true)
     public DashboardResponse load(int userId) {
-        List<CourseSummary> available = courses.findAvailableCourses(userId);
+        List<CourseSummary> available = listCourses(userId);
         List<CoursePair> availablePairs = pairs.findByUserIdOrderByCreatedAtDescIdDesc(userId).stream()
                 .map(pair -> new CoursePair(pair.getId(), pair.getTechnicalCourseId(), pair.getSoftSkillsCourseId()))
                 .toList();
-        UserAccount saved = accounts.findById(userId).orElseThrow();
+        UserAccount saved = accounts.findActiveAccount(userId);
 
         Integer courseId = findActiveCourse(available, availablePairs, saved.getLastCourseId());
         List<ChapterSummary> chapters = courseId == null ? List.of() : readChapters(courseId);
@@ -63,11 +63,11 @@ public class DashboardService {
     }
 
     public List<CourseSummary> listCourses(int userId) {
-        return courses.findAvailableCourses(userId);
+        return courses.findAvailableCourses(userId).stream().map(DashboardService::toSummary).toList();
     }
 
     public CourseSummary getCourse(int userId, int courseId) {
-        return courses.findAvailableCourse(userId, courseId)
+        return courses.findAvailableCourse(userId, courseId).map(DashboardService::toSummary)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Course unavailable."));
     }
 
@@ -79,13 +79,18 @@ public class DashboardService {
 
     @Transactional
     public void saveLocation(int userId, NavigationRequest location) {
+        UserAccount account = accounts.lockActiveAccount(userId);
         int courseId = location.getCourseId();
         Integer chapterId = location.getChapterId();
-        List<ChapterSummary> chapters = listChapters(userId, courseId);
-        if (chapterId != null && chapters.stream().noneMatch(chapter -> chapter.getId() == chapterId)) {
+        getCourse(userId, courseId);
+        if (chapterId != null && !chapters.existsByIdAndCourseId(chapterId, courseId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Chapter unavailable for this course.");
         }
-        accounts.saveLocation(userId, courseId, chapterId);
+        account.saveLocation(courseId, chapterId);
+    }
+
+    private static CourseSummary toSummary(Course course) {
+        return new CourseSummary(course.getId(), course.getTitle(), course.getStatus());
     }
 
     private List<ChapterSummary> readChapters(int courseId) {

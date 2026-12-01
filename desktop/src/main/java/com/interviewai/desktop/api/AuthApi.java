@@ -31,13 +31,8 @@ public class AuthApi {
                 Map.of("username", username, "email", email, "password", password), AccountSummary.class);
     }
 
-    public boolean logout() throws InterruptedException {
-        try {
-            apiClient.revokeAccessToken();
-            return true;
-        } catch (IOException unsuccessful) {
-            return false;
-        }
+    public void logout() {
+        clearAuthentication();
     }
 
     public void clearAuthentication() {

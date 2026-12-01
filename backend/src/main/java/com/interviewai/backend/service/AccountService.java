@@ -2,7 +2,6 @@ package com.interviewai.backend.service;
 
 import com.interviewai.backend.dto.request.RegisterRequest;
 import com.interviewai.backend.dto.response.AccountResponse;
-import com.interviewai.backend.model.Account;
 import com.interviewai.backend.model.entity.Role;
 import com.interviewai.backend.model.entity.UserAccount;
 import com.interviewai.backend.repository.AccountRepository;
@@ -46,11 +45,15 @@ public class AccountService {
                 .orElseThrow(() -> new IllegalStateException("The candidate role is missing."));
         UserAccount account = new UserAccount(username, email, hash);
         account.addRole(role);
-        return getActiveAccount(accounts.saveAndFlush(account).getId());
+        return responseFor(accounts.saveAndFlush(account));
     }
 
     public AccountResponse getActiveAccount(int userId) {
-        Account account = findActiveAccount(userId);
+        return responseFor(findActiveAccount(userId));
+    }
+
+    private AccountResponse responseFor(UserAccount account) {
+        int userId = account.getId();
         List<String> roles = accounts.findRoles(userId);
         List<String> permissions = accounts.findPermissions(userId);
         boolean administrator = roles.contains("SUPER_ADMIN")
@@ -60,14 +63,13 @@ public class AccountService {
                 administrator);
     }
 
-    public void lockActiveAccount(int userId) {
-        if (accounts.lockById(userId).filter(UserAccount::isActive).isEmpty()) {
-            throw new BadCredentialsException("Sign in again.");
-        }
+    UserAccount lockActiveAccount(int userId) {
+        return accounts.lockById(userId).filter(UserAccount::isActive)
+                .orElseThrow(() -> new BadCredentialsException("Sign in again."));
     }
 
     public void upgradeLegacyPassword(int userId, String password) {
-        Account account = findActiveAccount(userId);
+        UserAccount account = findActiveAccount(userId);
         String oldHash = account.getPasswordHash();
         if (passwordEncoder.isLegacyHash(oldHash) && passwordEncoder.fitsBcrypt(password)
                 && passwordEncoder.matches(password, oldHash)) {
@@ -75,8 +77,8 @@ public class AccountService {
         }
     }
 
-    private Account findActiveAccount(int userId) {
-        return accounts.findAccount(userId).filter(Account::isActive)
+    UserAccount findActiveAccount(int userId) {
+        return accounts.findById(userId).filter(UserAccount::isActive)
                 .orElseThrow(() -> new BadCredentialsException("Sign in again."));
     }
 }

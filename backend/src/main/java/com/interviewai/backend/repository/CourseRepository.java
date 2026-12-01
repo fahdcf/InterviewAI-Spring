@@ -1,6 +1,5 @@
 package com.interviewai.backend.repository;
 
-import com.interviewai.backend.dto.response.CourseSummary;
 import com.interviewai.backend.model.entity.Course;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -15,13 +14,13 @@ import java.util.Optional;
 public interface CourseRepository extends JpaRepository<Course, Integer> {
 
     String AVAILABLE = " where c.userId = :userId and (c.status is null or upper(c.status) <> 'ARCHIVED')";
-    String SUMMARY = "select new com.interviewai.backend.dto.response.CourseSummary(c.id, c.title, c.status) from Course c";
+    String SELECT_AVAILABLE = "select c from Course c" + AVAILABLE;
 
-    @Query(SUMMARY + AVAILABLE + " order by c.createdAt desc, c.id desc")
-    List<CourseSummary> findAvailableCourses(int userId);
+    @Query(SELECT_AVAILABLE + " order by c.createdAt desc, c.id desc")
+    List<Course> findAvailableCourses(int userId);
 
-    @Query(SUMMARY + AVAILABLE + " and c.id = :courseId")
-    Optional<CourseSummary> findAvailableCourse(int userId, int courseId);
+    @Query(SELECT_AVAILABLE + " and c.id = :courseId")
+    Optional<Course> findAvailableCourse(int userId, int courseId);
 
     int countByUserId(int userId);
     int countByStatus(String status);

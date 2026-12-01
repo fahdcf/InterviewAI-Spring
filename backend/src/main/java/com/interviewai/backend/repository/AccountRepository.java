@@ -1,6 +1,5 @@
 package com.interviewai.backend.repository;
 
-import com.interviewai.backend.model.Account;
 import com.interviewai.backend.model.entity.UserAccount;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
@@ -11,7 +10,6 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -23,27 +21,8 @@ public interface AccountRepository extends JpaRepository<UserAccount, Integer> {
     int countByActiveTrue();
     int countByCreatedAtGreaterThanEqual(LocalDateTime start);
 
-    default Optional<Account> findByLogin(String identifier) {
-        return findByUsername(identifier).or(() -> findByEmail(identifier)).map(AccountRepository::account);
-    }
-
-    default Optional<Account> findAccount(int id) {
-        return findById(id).map(AccountRepository::account);
-    }
-
-    default Optional<Account> findTokenAccount(int id, int version, String tokenId) {
-        return findActiveTokenAccount(id, version, tokenId).map(AccountRepository::account);
-    }
-
-    @Query("""
-            select u from UserAccount u where u.id = :id and u.active = true and u.credentialVersion = :version
-                and not exists (select 1 from RevokedToken r where r.tokenId = :tokenId)
-            """)
-    Optional<UserAccount> findActiveTokenAccount(int id, int version, String tokenId);
-
-    private static Account account(UserAccount user) {
-        return new Account(user.getId(), user.getUsername(), user.getEmail(), user.getPasswordHash(),
-                user.isActive(), user.getCredentialVersion());
+    default Optional<UserAccount> findByLogin(String identifier) {
+        return findByUsername(identifier).or(() -> findByEmail(identifier));
     }
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -63,38 +42,6 @@ public interface AccountRepository extends JpaRepository<UserAccount, Integer> {
     @Modifying
     @Query("update UserAccount u set u.passwordHash = :newHash where u.id = :userId and u.passwordHash = :oldHash")
     void upgradePasswordHash(int userId, String oldHash, String newHash);
-
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("update UserAccount u set u.username = :username where u.id = :userId")
-    void updateUsername(int userId, String username);
-
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("""
-            update UserAccount u set u.passwordHash = :password, u.credentialVersion = u.credentialVersion + 1
-            where u.id = :userId
-            """)
-    void changePassword(int userId, String password);
-
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("update UserAccount u set u.lastCourseId = :courseId, u.lastChapterId = :chapterId where u.id = :userId")
-    void saveLocation(int userId, int courseId, Integer chapterId);
-
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("""
-            update UserAccount u set u.dailyQuestLastReset = :now, u.lastDailyQuestClaim = :today
-            where u.id = :userId
-            """)
-    void recordDailyReset(int userId, LocalDate today, LocalDateTime now);
-
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("update UserAccount u set u.lastMonthlyQuestClaim = :today where u.id = :userId")
-    void recordMonthlyClaim(int userId, LocalDate today);
-
-    @Query("select u.dailyQuestLastReset from UserAccount u where u.id = :userId")
-    LocalDateTime dailyReset(int userId);
-
-    @Query("select u.lastMonthlyQuestClaim from UserAccount u where u.id = :userId")
-    LocalDate monthlyClaimDate(int userId);
 
     String ADMIN_USER = """
             select u.id as id, u.username as username, u.email as email, u.active as active, u.createdAt as createdAt,

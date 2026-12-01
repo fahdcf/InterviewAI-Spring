@@ -119,4 +119,30 @@ public class UserAccount {
     public boolean isActive() {
         return Boolean.TRUE.equals(active);
     }
+
+    public LocalDate getLastMonthlyQuestClaim() { return lastMonthlyQuestClaim; }
+    public LocalDateTime getDailyQuestLastReset() { return dailyQuestLastReset; }
+
+    public void rename(String username) {
+        this.username = username;
+    }
+
+    public void changePassword(String passwordHash) {
+        this.passwordHash = passwordHash;
+        credentialVersion++;
+    }
+
+    public void saveLocation(int courseId, Integer chapterId) {
+        lastCourseId = courseId;
+        lastChapterId = chapterId;
+    }
+
+    public void resetDailyQuest(LocalDate today, LocalDateTime now) {
+        dailyQuestLastReset = now;
+        lastDailyQuestClaim = today;
+    }
+
+    public void claimMonthlyQuest(LocalDate today) {
+        lastMonthlyQuestClaim = today;
+    }
 }
