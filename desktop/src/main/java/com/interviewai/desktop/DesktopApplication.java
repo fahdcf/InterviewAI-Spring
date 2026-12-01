@@ -23,17 +23,20 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
+// Creates the JavaFX window and the backend API clients used by its screens.
 public class DesktopApplication extends Application {
 
+    // Used when an alternate backend address has not been configured.
     private static final String DEFAULT_BACKEND_URL = "http://127.0.0.1:8080";
 
-    private final ExecutorService executor = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
-            new ArrayBlockingQueue<>(16));
+    // Run network tasks away from the JavaFX application thread.
+    private final ExecutorService executor =
+            new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(16));
     private DesktopNavigator desktopNavigator;
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(3))
-            .build();
+    private final HttpClient httpClient =
+            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
 
+    // One navigator owns the screens and shares the API clients.
     @Override
     public void start(Stage stage) {
         String backendAddress = System.getenv("INTERVIEWAI_API_URL");
@@ -44,22 +47,37 @@ public class DesktopApplication extends Application {
         try {
             stage.setTitle("InterviewAI");
             ApiClient apiClient = new ApiClient(URI.create(backendAddress), httpClient);
-            desktopNavigator = new DesktopNavigator(stage, new AuthApi(apiClient),
-                    new HealthApi(apiClient), new DashboardApi(apiClient), executor, new OnboardingApi(apiClient),
-                    new CourseJobApi(apiClient), new PracticeApi(apiClient), new ProgressApi(apiClient),
-                    new ProfileApi(apiClient), new AdminApi(apiClient), backendAddress);
+            desktopNavigator =
+                    new DesktopNavigator(
+                            stage,
+                            new AuthApi(apiClient),
+                            new HealthApi(apiClient),
+                            new DashboardApi(apiClient),
+                            executor,
+                            new OnboardingApi(apiClient),
+                            new CourseJobApi(apiClient),
+                            new PracticeApi(apiClient),
+                            new ProgressApi(apiClient),
+                            new ProfileApi(apiClient),
+                            new AdminApi(apiClient),
+                            backendAddress);
             desktopNavigator.showLogin("");
             stage.setMinWidth(420);
             stage.setMinHeight(440);
             stage.show();
         } catch (IllegalArgumentException exception) {
-            Alert alert = new Alert(Alert.AlertType.ERROR,
-                    "Set INTERVIEWAI_API_URL to a backend address such as " + DEFAULT_BACKEND_URL + ".");
+            Alert alert =
+                    new Alert(
+                            Alert.AlertType.ERROR,
+                            "Set INTERVIEWAI_API_URL to a backend address such as "
+                                    + DEFAULT_BACKEND_URL
+                                    + ".");
             alert.setHeaderText("Invalid backend address");
             alert.showAndWait();
         }
     }
 
+    // Dispose of the current screen before shutting down background work.
     @Override
     public void stop() {
         if (desktopNavigator != null) {

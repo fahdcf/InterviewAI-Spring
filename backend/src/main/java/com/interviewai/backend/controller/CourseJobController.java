@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
+// Exposes course generation as a background job the desktop can poll.
 @RestController
 @RequestMapping("/api/v1/course-jobs")
 public class CourseJobController {
@@ -28,36 +29,53 @@ public class CourseJobController {
         this.courseJobService = courseJobService;
     }
 
+    // An accepted response returns the job before generation is complete.
     @PostMapping
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public CourseJob start(@AuthenticationPrincipal AccountPrincipal accountPrincipal,
+    public CourseJob start(
+            @AuthenticationPrincipal AccountPrincipal accountPrincipal,
             @Valid @RequestBody JobRequest jobRequest) {
-        return courseJobService.start(accountPrincipal.getUserId(), jobRequest.getRequestId().toString(), null);
+        return courseJobService.start(
+                accountPrincipal.getUserId(), jobRequest.getRequestId().toString(), null);
     }
 
+    // Retries pass the stopped job ID alongside a fresh request ID from the client.
     @PostMapping("/{id}/retry")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public CourseJob retry(@AuthenticationPrincipal AccountPrincipal accountPrincipal, @PathVariable long id,
+    public CourseJob retry(
+            @AuthenticationPrincipal AccountPrincipal accountPrincipal,
+            @PathVariable long id,
             @Valid @RequestBody JobRequest jobRequest) {
-        return courseJobService.start(accountPrincipal.getUserId(), jobRequest.getRequestId().toString(), id);
+        return courseJobService.start(
+                accountPrincipal.getUserId(), jobRequest.getRequestId().toString(), id);
     }
 
+    // An empty response means the signed-in account has no job to show.
     @GetMapping("/latest")
-    public ResponseEntity<CourseJob> latest(@AuthenticationPrincipal AccountPrincipal accountPrincipal) {
-        return courseJobService.latest(accountPrincipal.getUserId()).map(ResponseEntity::ok)
+    public ResponseEntity<CourseJob> latest(
+            @AuthenticationPrincipal AccountPrincipal accountPrincipal) {
+        return courseJobService
+                .latest(accountPrincipal.getUserId())
+                .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
+    // Polling returns the state of one job owned by the current account.
     @GetMapping("/{id}")
-    public CourseJob get(@AuthenticationPrincipal AccountPrincipal accountPrincipal, @PathVariable long id) {
+    public CourseJob get(
+            @AuthenticationPrincipal AccountPrincipal accountPrincipal, @PathVariable long id) {
         return courseJobService.get(accountPrincipal.getUserId(), id);
     }
 
     public static class JobRequest {
-        @NotNull
-        private UUID requestId;
+        @NotNull private UUID requestId;
 
-        public UUID getRequestId() { return requestId; }
-        public void setRequestId(UUID requestId) { this.requestId = requestId; }
+        public UUID getRequestId() {
+            return requestId;
+        }
+
+        public void setRequestId(UUID requestId) {
+            this.requestId = requestId;
+        }
     }
 }

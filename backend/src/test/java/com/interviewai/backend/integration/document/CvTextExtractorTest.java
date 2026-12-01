@@ -20,10 +20,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+// Checks CV extraction with generated files and invalid uploads.
 class CvTextExtractorTest {
 
     private final CvTextExtractor cvTextExtractor = new CvTextExtractor();
 
+    // Cover each supported reader, including text inside Word tables.
     @Test
     void readsPdfDocxTablesAndLegacyWordDocuments() throws Exception {
         ByteArrayOutputStream pdf = new ByteArrayOutputStream();
@@ -39,7 +41,9 @@ class CvTextExtractorTest {
             }
             document.save(pdf);
         }
-        assertEquals("Synthetic Java experience.", cvTextExtractor.extract(file("cv.pdf", pdf.toByteArray())));
+        assertEquals(
+                "Synthetic Java experience.",
+                cvTextExtractor.extract(file("cv.pdf", pdf.toByteArray())));
 
         ByteArrayOutputStream docx = new ByteArrayOutputStream();
         try (XWPFDocument document = new XWPFDocument()) {
@@ -57,26 +61,43 @@ class CvTextExtractorTest {
             document.getRange().insertBefore("Synthetic Word resume with Java experience.\r");
             document.write(doc);
         }
-        assertTrue(cvTextExtractor.extract(file("cv.doc", doc.toByteArray())).contains("Synthetic Word resume"));
+        assertTrue(
+                cvTextExtractor
+                        .extract(file("cv.doc", doc.toByteArray()))
+                        .contains("Synthetic Word resume"));
     }
 
+    // Reject uploads that cannot provide usable text safely.
     @Test
     void rejectsCorruptUnsupportedEmptyAndOversizedUploads() throws Exception {
         for (String name : List.of("cv.pdf", "cv.docx", "cv.doc", "cv.txt")) {
-            ResponseStatusException error = assertThrows(ResponseStatusException.class,
-                    () -> cvTextExtractor.extract(file(name, "invalid".getBytes(StandardCharsets.UTF_8))));
+            ResponseStatusException error =
+                    assertThrows(
+                            ResponseStatusException.class,
+                            () ->
+                                    cvTextExtractor.extract(
+                                            file(
+                                                    name,
+                                                    "invalid".getBytes(StandardCharsets.UTF_8))));
             assertEquals(400, error.getStatusCode().value(), name);
         }
         ByteArrayOutputStream empty = new ByteArrayOutputStream();
         try (XWPFDocument document = new XWPFDocument()) {
             document.write(empty);
         }
-        assertThrows(ResponseStatusException.class, () -> cvTextExtractor.extract(file("cv.docx", empty.toByteArray())));
-        ResponseStatusException tooLarge = assertThrows(ResponseStatusException.class,
-                () -> cvTextExtractor.extract(file("cv.pdf", new byte[5 * 1024 * 1024 + 1])));
+        assertThrows(
+                ResponseStatusException.class,
+                () -> cvTextExtractor.extract(file("cv.docx", empty.toByteArray())));
+        ResponseStatusException tooLarge =
+                assertThrows(
+                        ResponseStatusException.class,
+                        () ->
+                                cvTextExtractor.extract(
+                                        file("cv.pdf", new byte[5 * 1024 * 1024 + 1])));
         assertEquals(413, tooLarge.getStatusCode().value());
     }
 
+    // Truncation must leave characters intact at the length boundary.
     @Test
     void truncatesAtFourThousandCharactersWithoutSplittingUnicode() throws Exception {
         ByteArrayOutputStream output = new ByteArrayOutputStream();

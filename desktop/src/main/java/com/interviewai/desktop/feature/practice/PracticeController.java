@@ -24,6 +24,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
+// Runs the lesson and review flows in one JavaFX controller.
 public class PracticeController extends ScreenController {
 
     private final AccountSummary accountSummary;
@@ -52,14 +53,21 @@ public class PracticeController extends ScreenController {
     private int index;
     private boolean closed;
     private boolean complete;
+    // Keep the ID for a submission while its request can still be retried.
     private UUID requestId;
     private String submittedAnswer;
     private boolean submittedSkip;
     private Long pendingAttempt;
     private Long gradedAttempt;
 
-    public PracticeController(AccountSummary accountSummary, PracticeApi practiceApi, DesktopNavigator desktopNavigator,
-            Executor executor, int courseId, Integer chapterId, boolean review) {
+    public PracticeController(
+            AccountSummary accountSummary,
+            PracticeApi practiceApi,
+            DesktopNavigator desktopNavigator,
+            Executor executor,
+            int courseId,
+            Integer chapterId,
+            boolean review) {
         this.accountSummary = accountSummary;
         this.practiceApi = practiceApi;
         this.desktopNavigator = desktopNavigator;
@@ -69,23 +77,30 @@ public class PracticeController extends ScreenController {
         this.review = review;
     }
 
+    // Choose the question list for lesson, chapter review, or course review.
     @FXML
     private void initialize() {
         title.setText(review ? "Review incorrect answers" : "Lesson practice");
         poll.setOnFinished(event -> checkAttempt());
-        run("Loading questions…", () -> practiceApi.questions(courseId, chapterId, review), loadedPracticeQuestions -> {
-            practiceQuestions = loadedPracticeQuestions;
-            while (!review && index < practiceQuestions.size()
-                    && List.of("COMPLETED", "INCORRECT").contains(practiceQuestions.get(index).status())) {
-                index++;
-            }
-            if (index == practiceQuestions.size() && !practiceQuestions.isEmpty()) {
-                index = 0;
-            }
-            showQuestion();
-        });
+        run(
+                "Loading questions…",
+                () -> practiceApi.questions(courseId, chapterId, review),
+                loadedPracticeQuestions -> {
+                    practiceQuestions = loadedPracticeQuestions;
+                    while (!review
+                            && index < practiceQuestions.size()
+                            && List.of("COMPLETED", "INCORRECT")
+                                    .contains(practiceQuestions.get(index).status())) {
+                        index++;
+                    }
+                    if (index == practiceQuestions.size() && !practiceQuestions.isEmpty()) {
+                        index = 0;
+                    }
+                    showQuestion();
+                });
     }
 
+    // Capture the chosen or typed answer before sending it to the backend.
     @FXML
     private void submit() {
         if (pendingAttempt != null) {
@@ -95,7 +110,10 @@ public class PracticeController extends ScreenController {
         PracticeQuestion practiceQuestion = practiceQuestions.get(index);
         String input = answer.getText().strip();
         if (isMultipleChoice(practiceQuestion)) {
-            input = options.getSelectedToggle() == null ? "" : (String) options.getSelectedToggle().getUserData();
+            input =
+                    options.getSelectedToggle() == null
+                            ? ""
+                            : (String) options.getSelectedToggle().getUserData();
         }
         if (input.isBlank()) {
             status.setText("Enter or select an answer.");
@@ -104,6 +122,7 @@ public class PracticeController extends ScreenController {
         sendAnswer(practiceQuestion, input, false);
     }
 
+    // An explicit skip counts as a submission without answer text.
     @FXML
     private void skip() {
         if (review) {
@@ -138,11 +157,14 @@ public class PracticeController extends ScreenController {
         int questionId = practiceQuestions.get(index).id();
         long attemptId = gradedAttempt;
         String score = status.getText();
-        run("Loading explanation…", () -> practiceApi.explain(questionId, attemptId), explanation -> {
-            additionalExplanation.setText(explanation);
-            status.setText(score);
-            updateButtons(false);
-        });
+        run(
+                "Loading explanation…",
+                () -> practiceApi.explain(questionId, attemptId),
+                explanation -> {
+                    additionalExplanation.setText(explanation);
+                    status.setText(score);
+                    updateButtons(false);
+                });
     }
 
     private void sendAnswer(PracticeQuestion practiceQuestion, String input, boolean skip) {
@@ -152,15 +174,25 @@ public class PracticeController extends ScreenController {
             submittedSkip = skip;
         }
         UUID request = requestId;
-        run("Submitting answer…", () -> practiceApi.submit(practiceQuestion.id(), review ? "REVIEW" : "LESSON", input, skip, request),
+        run(
+                "Submitting answer…",
+                () ->
+                        practiceApi.submit(
+                                practiceQuestion.id(),
+                                review ? "REVIEW" : "LESSON",
+                                input,
+                                skip,
+                                request),
                 this::showResult);
     }
 
+    // Poll the attempt status while AI grading is in progress.
     private void checkAttempt() {
         long id = pendingAttempt;
         run("Waiting for feedback…", () -> practiceApi.attempt(id), this::showResult);
     }
 
+    // Display the grade or continue polling based on the attempt state.
     private void showResult(AttemptResult attemptResult) {
         if ("QUEUED".equals(attemptResult.status()) || "RUNNING".equals(attemptResult.status())) {
             pendingAttempt = attemptResult.id();
@@ -178,12 +210,23 @@ public class PracticeController extends ScreenController {
         }
         complete = true;
         gradedAttempt = submittedSkip ? null : attemptResult.id();
-        status.setText(submittedSkip ? "Question skipped."
-                : attemptResult.score() + "/100" + (attemptResult.xpAwarded() > 0 ? "   +" + attemptResult.xpAwarded() + " XP" : ""));
+        status.setText(
+                submittedSkip
+                        ? "Question skipped."
+                        : attemptResult.score()
+                                + "/100"
+                                + (attemptResult.xpAwarded() > 0
+                                        ? "   +" + attemptResult.xpAwarded() + " XP"
+                                        : ""));
         StringBuilder details = new StringBuilder();
-        String explanation = isMultipleChoice(practiceQuestions.get(index)) || submittedSkip
-                ? attemptResult.explanation() : null;
-        for (String section : new String[]{attemptResult.strengths(), attemptResult.improvements(), explanation}) {
+        String explanation =
+                isMultipleChoice(practiceQuestions.get(index)) || submittedSkip
+                        ? attemptResult.explanation()
+                        : null;
+        for (String section :
+                new String[] {
+                    attemptResult.strengths(), attemptResult.improvements(), explanation
+                }) {
             if (section != null && !section.isBlank()) {
                 if (!details.isEmpty()) {
                     details.append("\n\n");
@@ -195,6 +238,7 @@ public class PracticeController extends ScreenController {
         updateButtons(false);
     }
 
+    // Restore saved work when it belongs to the current practice mode.
     private void showQuestion() {
         complete = false;
         requestId = null;
@@ -207,13 +251,15 @@ public class PracticeController extends ScreenController {
         options.getToggles().clear();
         status.setText("");
         if (index >= practiceQuestions.size()) {
-            questionLabel.setText(review ? "No more questions to review." : "No more questions in this lesson.");
+            questionLabel.setText(
+                    review ? "No more questions to review." : "No more questions in this lesson.");
             setAnswerVisible(false);
             updateButtons(false);
             return;
         }
         PracticeQuestion practiceQuestion = practiceQuestions.get(index);
-        questionLabel.setText((index + 1) + " / " + practiceQuestions.size() + "   " + practiceQuestion.text());
+        questionLabel.setText(
+                (index + 1) + " / " + practiceQuestions.size() + "   " + practiceQuestion.text());
         setAnswerVisible(!isMultipleChoice(practiceQuestion));
         for (String choice : practiceQuestion.choices()) {
             RadioButton option = new RadioButton(choice);
@@ -226,7 +272,8 @@ public class PracticeController extends ScreenController {
         updateButtons(false);
         AttemptResult savedAttemptResult = practiceQuestion.savedAttempt();
         String mode = review ? "REVIEW" : "LESSON";
-        if (savedAttemptResult != null && mode.equals(savedAttemptResult.mode())
+        if (savedAttemptResult != null
+                && mode.equals(savedAttemptResult.mode())
                 && !"GRADED".equals(savedAttemptResult.status())) {
             submittedAnswer = savedAttemptResult.answer();
             submittedSkip = false;
@@ -249,6 +296,7 @@ public class PracticeController extends ScreenController {
         return "MULTIPLE_CHOICE".equals(practiceQuestion.type());
     }
 
+    // Enable only the actions allowed for the current question and result.
     private void updateButtons(boolean busy) {
         boolean hasQuestion = index < practiceQuestions.size();
         boolean pending = pendingAttempt != null;
@@ -256,7 +304,8 @@ public class PracticeController extends ScreenController {
         submitButton.setText(pending ? "Check feedback" : "Submit answer");
         skipButton.setDisable(busy || pending || !hasQuestion || complete);
         nextButton.setDisable(busy || !complete || !hasQuestion);
-        explainButton.setVisible(gradedAttempt != null && additionalExplanation.getText().isEmpty());
+        explainButton.setVisible(
+                gradedAttempt != null && additionalExplanation.getText().isEmpty());
         explainButton.setManaged(explainButton.isVisible());
         explainButton.setDisable(busy);
         answer.setDisable(busy || pending || complete);
@@ -266,34 +315,41 @@ public class PracticeController extends ScreenController {
     private <T> void run(String message, Callable<T> action, Consumer<T> success) {
         status.setText(message);
         updateButtons(true);
-        Task<T> task = new Task<>() {
-            @Override
-            protected T call() throws Exception {
-                return action.call();
-            }
-        };
-        task.setOnSucceeded(event -> {
-            if (!closed) {
-                success.accept(task.getValue());
-            }
-        });
-        task.setOnFailed(event -> {
-            if (closed) {
-                return;
-            }
-            if (task.getException() instanceof ApiException error && error.getStatus() == 401) {
-                closed = true;
-                desktopNavigator.showLogin("Sign in again to continue.");
-                return;
-            }
-            if (task.getException() instanceof ApiException error && error.getStatus() == 404) {
-                desktopNavigator.showDashboard(accountSummary);
-                return;
-            }
-            status.setText(task.getException() instanceof ApiException error
-                    ? error.getMessage() : "Could not reach the backend. Try again.");
-            updateButtons(false);
-        });
+        Task<T> task =
+                new Task<>() {
+                    @Override
+                    protected T call() throws Exception {
+                        return action.call();
+                    }
+                };
+        task.setOnSucceeded(
+                event -> {
+                    if (!closed) {
+                        success.accept(task.getValue());
+                    }
+                });
+        task.setOnFailed(
+                event -> {
+                    if (closed) {
+                        return;
+                    }
+                    if (task.getException() instanceof ApiException error
+                            && error.getStatus() == 401) {
+                        closed = true;
+                        desktopNavigator.showLogin("Sign in again to continue.");
+                        return;
+                    }
+                    if (task.getException() instanceof ApiException error
+                            && error.getStatus() == 404) {
+                        desktopNavigator.showDashboard(accountSummary);
+                        return;
+                    }
+                    status.setText(
+                            task.getException() instanceof ApiException error
+                                    ? error.getMessage()
+                                    : "Could not reach the backend. Try again.");
+                    updateButtons(false);
+                });
         submit(task, executor);
     }
 }

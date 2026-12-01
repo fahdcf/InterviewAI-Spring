@@ -15,13 +15,20 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
 
+// Maps common request failures to readable API responses.
 @RestControllerAdvice
 public class ApiExceptionHandler {
 
+    // Retains the HTTP status selected by the service.
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<Map<String, String>> requestFailed(ResponseStatusException error) {
         return ResponseEntity.status(error.getStatusCode())
-                .body(Map.of("message", error.getReason() == null ? "The request could not be completed." : error.getReason()));
+                .body(
+                        Map.of(
+                                "message",
+                                error.getReason() == null
+                                        ? "The request could not be completed."
+                                        : error.getReason()));
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
@@ -30,6 +37,7 @@ public class ApiExceptionHandler {
         return Map.of("message", "Choose a CV that is 5 MB or smaller.");
     }
 
+    // Returns one field validation message for the desktop to show.
     @ExceptionHandler(MethodArgumentNotValidException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public Map<String, String> invalidRequest(MethodArgumentNotValidException error) {
@@ -49,18 +57,24 @@ public class ApiExceptionHandler {
         return Map.of("message", "That username or email is already in use.");
     }
 
+    // Recognizes duplicate-account errors from H2 and MySQL.
     @ExceptionHandler(DataIntegrityViolationException.class)
-    public ResponseEntity<Map<String, String>> integrityViolation(DataIntegrityViolationException error) {
+    public ResponseEntity<Map<String, String>> integrityViolation(
+            DataIntegrityViolationException error) {
         if (error.getCause() instanceof ConstraintViolationException constraint
-                && ("23505".equals(constraint.getSQLState()) || constraint.getErrorCode() == 1062)) {
+                && ("23505".equals(constraint.getSQLState())
+                        || constraint.getErrorCode() == 1062)) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(duplicateAccount());
         }
         throw error;
     }
 
+    // Use one message for invalid credentials and inactive accounts.
     @ExceptionHandler(AuthenticationException.class)
     @ResponseStatus(HttpStatus.UNAUTHORIZED)
     public Map<String, String> authenticationFailed() {
-        return Map.of("message", "The username, email, or password is incorrect, or the account is inactive.");
+        return Map.of(
+                "message",
+                "The username, email, or password is incorrect, or the account is inactive.");
     }
 }

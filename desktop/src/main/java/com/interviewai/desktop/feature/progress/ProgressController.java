@@ -33,14 +33,17 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
+// Shows practice totals, goals, rankings, and quest rewards.
 public class ProgressController extends ScreenController {
 
     private final AccountSummary accountSummary;
     private final ProgressApi progressApi;
     private final DesktopNavigator desktopNavigator;
     private final Executor executor;
+    // Track reward requests separately for daily and monthly quests.
     private final Map<String, UUID> requestIds = new HashMap<>();
-    private final Timeline countdown = new Timeline(new KeyFrame(Duration.seconds(1), event -> updateCountdowns()));
+    private final Timeline countdown =
+            new Timeline(new KeyFrame(Duration.seconds(1), event -> updateCountdowns()));
     private List<Quest> quests = List.of();
 
     @FXML private VBox content;
@@ -57,41 +60,60 @@ public class ProgressController extends ScreenController {
     @FXML private Button dailyClaim;
     @FXML private Button monthlyClaim;
 
-    public ProgressController(AccountSummary accountSummary, ProgressApi progressApi,
-            DesktopNavigator desktopNavigator, Executor executor) {
+    public ProgressController(
+            AccountSummary accountSummary,
+            ProgressApi progressApi,
+            DesktopNavigator desktopNavigator,
+            Executor executor) {
         this.accountSummary = accountSummary;
         this.progressApi = progressApi;
         this.desktopNavigator = desktopNavigator;
         this.executor = executor;
     }
 
+    // Connect the goal inputs and start the quest countdown.
     @FXML
     private void initialize() {
         goalType.getItems().setAll("QUESTIONS", "XP", "CHAPTERS", "TIME", "COURSES", "STREAK");
         goalType.getSelectionModel().selectFirst();
-        goals.setCellFactory(list -> new ListCell<>() {
-            @Override
-            protected void updateItem(Goal goal, boolean empty) {
-                super.updateItem(goal, empty);
-                setText(empty || goal == null ? null : goal.name() + "  ·  " + goal.type()
-                        + "  ·  " + goal.currentValue() + " / " + goal.target());
-            }
-        });
-        goals.getSelectionModel().selectedItemProperty().addListener((observable, previousGoal, selectedGoal) -> {
-            if (selectedGoal != null) {
-                goalName.setText(selectedGoal.name());
-                goalType.setValue(selectedGoal.type());
-                goalTarget.setText(Integer.toString(selectedGoal.target()));
-            }
-        });
+        goals.setCellFactory(
+                list ->
+                        new ListCell<>() {
+                            @Override
+                            protected void updateItem(Goal goal, boolean empty) {
+                                super.updateItem(goal, empty);
+                                setText(
+                                        empty || goal == null
+                                                ? null
+                                                : goal.name()
+                                                        + "  ·  "
+                                                        + goal.type()
+                                                        + "  ·  "
+                                                        + goal.currentValue()
+                                                        + " / "
+                                                        + goal.target());
+                            }
+                        });
+        goals.getSelectionModel()
+                .selectedItemProperty()
+                .addListener(
+                        (observable, previousGoal, selectedGoal) -> {
+                            if (selectedGoal != null) {
+                                goalName.setText(selectedGoal.name());
+                                goalType.setValue(selectedGoal.type());
+                                goalTarget.setText(Integer.toString(selectedGoal.target()));
+                            }
+                        });
         countdown.setCycleCount(Timeline.INDEFINITE);
-        content.sceneProperty().addListener((observable, previous, current) -> {
-            if (current == null) {
-                countdown.stop();
-            } else {
-                countdown.play();
-            }
-        });
+        content.sceneProperty()
+                .addListener(
+                        (observable, previous, current) -> {
+                            if (current == null) {
+                                countdown.stop();
+                            } else {
+                                countdown.play();
+                            }
+                        });
         refresh();
     }
 
@@ -115,6 +137,7 @@ public class ProgressController extends ScreenController {
         saveGoal(selectedGoal);
     }
 
+    // The selected goal determines whether the request adds or edits a goal.
     private void saveGoal(Goal selectedGoal) {
         String name = goalName.getText().strip();
         String type = goalType.getValue();
@@ -129,19 +152,22 @@ public class ProgressController extends ScreenController {
             statusLabel.setText("Enter a goal name and a target greater than zero.");
             return;
         }
-        run("Saving goal…", () -> {
-            if (selectedGoal == null) {
-                progressApi.addGoal(name, type, target);
-            } else {
-                progressApi.updateGoal(selectedGoal.id(), name, type, target);
-            }
-            return null;
-        }, result -> {
-            goals.getSelectionModel().clearSelection();
-            goalName.clear();
-            goalTarget.clear();
-            refresh();
-        });
+        run(
+                "Saving goal…",
+                () -> {
+                    if (selectedGoal == null) {
+                        progressApi.addGoal(name, type, target);
+                    } else {
+                        progressApi.updateGoal(selectedGoal.id(), name, type, target);
+                    }
+                    return null;
+                },
+                result -> {
+                    goals.getSelectionModel().clearSelection();
+                    goalName.clear();
+                    goalTarget.clear();
+                    refresh();
+                });
     }
 
     @FXML
@@ -151,10 +177,13 @@ public class ProgressController extends ScreenController {
             statusLabel.setText("Select a goal to remove.");
             return;
         }
-        run("Removing goal…", () -> {
-            progressApi.removeGoal(goal.id());
-            return null;
-        }, result -> refresh());
+        run(
+                "Removing goal…",
+                () -> {
+                    progressApi.removeGoal(goal.id());
+                    return null;
+                },
+                result -> refresh());
     }
 
     @FXML
@@ -167,17 +196,22 @@ public class ProgressController extends ScreenController {
         claim("monthly");
     }
 
+    // Reuse the request ID while a reward operation can still be retried.
     private void claim(String type) {
         UUID id = requestIds.computeIfAbsent(type, key -> UUID.randomUUID());
-        run("Claiming reward…", () -> {
-            progressApi.claim(type, id);
-            return null;
-        }, result -> {
-            requestIds.remove(type);
-            refresh();
-        });
+        run(
+                "Claiming reward…",
+                () -> {
+                    progressApi.claim(type, id);
+                    return null;
+                },
+                result -> {
+                    requestIds.remove(type);
+                    refresh();
+                });
     }
 
+    // Stop the local timer when leaving the progress screen.
     @Override
     public void dispose() {
         super.dispose();
@@ -189,14 +223,24 @@ public class ProgressController extends ScreenController {
         desktopNavigator.showDashboard(accountSummary);
     }
 
+    // Update summary, XP chart, leaderboard, and quests together from one load.
     private void render(Page progressPage) {
         ProgressApi.Summary progressSummary = progressPage.summary();
-        String accuracy = progressSummary.answered() == 0 ? "—"
-                : Math.round(progressSummary.correct() * 100.0 / progressSummary.answered()) + "%";
-        summaryLabel.setText(String.format("%,d XP  ·  %d day streak  ·  %s accuracy%n"
-                        + "%d chapters completed  ·  %d courses  ·  %d estimated minutes",
-                progressSummary.totalXp(), progressSummary.streak(), accuracy, progressSummary.completedChapters(),
-                progressSummary.totalCourses(), progressSummary.estimatedMinutes()));
+        String accuracy =
+                progressSummary.answered() == 0
+                        ? "—"
+                        : Math.round(progressSummary.correct() * 100.0 / progressSummary.answered())
+                                + "%";
+        summaryLabel.setText(
+                String.format(
+                        "%,d XP  ·  %d day streak  ·  %s accuracy%n"
+                                + "%d chapters completed  ·  %d courses  ·  %d estimated minutes",
+                        progressSummary.totalXp(),
+                        progressSummary.streak(),
+                        accuracy,
+                        progressSummary.completedChapters(),
+                        progressSummary.totalCourses(),
+                        progressSummary.estimatedMinutes()));
 
         XYChart.Series<String, Number> series = new XYChart.Series<>();
         for (ProgressApi.DailyXp dailyXp : progressSummary.recentXp()) {
@@ -207,13 +251,15 @@ public class ProgressController extends ScreenController {
         goals.getItems().setAll(progressPage.goals());
         rankings.getItems().clear();
         for (ProgressApi.Ranking ranking : progressPage.leaderboard()) {
-            rankings.getItems().add(String.format("%s  ·  %,d XP", ranking.username(), ranking.xp()));
+            rankings.getItems()
+                    .add(String.format("%s  ·  %,d XP", ranking.username(), ranking.xp()));
         }
         quests = progressPage.quests();
         updateCountdowns();
         statusLabel.setText("");
     }
 
+    // Refresh time labels locally between backend responses.
     private void updateCountdowns() {
         for (Quest quest : quests) {
             if ("daily".equals(quest.type())) {
@@ -227,33 +273,54 @@ public class ProgressController extends ScreenController {
     private void showQuest(Quest quest, Label label, Button button) {
         Instant endsAt = OffsetDateTime.parse(quest.resetsAt()).toInstant();
         long remaining = Math.max(0, java.time.Duration.between(Instant.now(), endsAt).toSeconds());
-        String reset = remaining == 0 ? "Refresh to load the new quest" : String.format("Resets in %dd %02d:%02d:%02d",
-                remaining / 86_400, remaining / 3_600 % 24, remaining / 60 % 60, remaining % 60);
-        label.setText(String.format("%d / %d  ·  %,d XP%s%n%s", quest.current(), quest.target(),
-                quest.reward(), quest.claimed() ? "  ·  Claimed" : "", reset));
+        String reset =
+                remaining == 0
+                        ? "Refresh to load the new quest"
+                        : String.format(
+                                "Resets in %dd %02d:%02d:%02d",
+                                remaining / 86_400,
+                                remaining / 3_600 % 24,
+                                remaining / 60 % 60,
+                                remaining % 60);
+        label.setText(
+                String.format(
+                        "%d / %d  ·  %,d XP%s%n%s",
+                        quest.current(),
+                        quest.target(),
+                        quest.reward(),
+                        quest.claimed() ? "  ·  Claimed" : "",
+                        reset));
         button.setDisable(!quest.available() || remaining == 0);
     }
 
     private <T> void run(String message, Callable<T> work, Consumer<T> success) {
         content.setDisable(true);
         statusLabel.setText(message);
-        Task<T> task = new Task<>() {
-            @Override
-            protected T call() throws Exception { return work.call(); }
-        };
-        task.setOnSucceeded(event -> {
-            content.setDisable(false);
-            success.accept(task.getValue());
-        });
-        task.setOnFailed(event -> {
-            content.setDisable(false);
-            if (task.getException() instanceof ApiException error && error.getStatus() == 401) {
-                desktopNavigator.showLogin("Sign in again to continue.");
-                return;
-            }
-            statusLabel.setText(task.getException() instanceof ApiException error
-                    ? error.getMessage() : "Could not load or save progress. Try again.");
-        });
+        Task<T> task =
+                new Task<>() {
+                    @Override
+                    protected T call() throws Exception {
+                        return work.call();
+                    }
+                };
+        task.setOnSucceeded(
+                event -> {
+                    content.setDisable(false);
+                    success.accept(task.getValue());
+                });
+        task.setOnFailed(
+                event -> {
+                    content.setDisable(false);
+                    if (task.getException() instanceof ApiException error
+                            && error.getStatus() == 401) {
+                        desktopNavigator.showLogin("Sign in again to continue.");
+                        return;
+                    }
+                    statusLabel.setText(
+                            task.getException() instanceof ApiException error
+                                    ? error.getMessage()
+                                    : "Could not load or save progress. Try again.");
+                });
         submit(task, executor);
     }
 }

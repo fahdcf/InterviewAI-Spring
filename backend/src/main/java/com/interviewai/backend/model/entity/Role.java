@@ -14,6 +14,7 @@ import jakarta.persistence.Table;
 import java.util.HashSet;
 import java.util.Set;
 
+// A named group of permissions assigned to user accounts.
 @Entity
 @Table(name = "roles")
 public class Role {
@@ -22,19 +23,25 @@ public class Role {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
 
+    // Authentication exposes this name with the Spring Security role prefix.
     @Column(name = "name", length = 50, nullable = false)
     private String name;
 
     @Column(name = "description", columnDefinition = "text")
     private String description;
 
+    // The join table defines which permissions each role grants.
     @ManyToMany(fetch = FetchType.LAZY)
-    @JoinTable(name = "role_permissions", joinColumns = @JoinColumn(name = "role_id"),
+    @JoinTable(
+            name = "role_permissions",
+            joinColumns = @JoinColumn(name = "role_id"),
             inverseJoinColumns = @JoinColumn(name = "permission_id"))
     private Set<Permission> permissions = new HashSet<>();
 
-    protected Role() {
-    }
+    protected Role() {}
 
-    public String getName() { return name; }
+    // Admin role selection uses the stored role name.
+    public String getName() {
+        return name;
+    }
 }

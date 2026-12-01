@@ -10,9 +10,12 @@ import org.springframework.data.jpa.repository.Query;
 import java.time.LocalDateTime;
 import java.util.List;
 
+// Aggregates learning activity for candidate progress and admin reporting.
 public interface ProgressRepository extends JpaRepository<ProgressEvent, Integer> {
 
-    @Query("""
+    // Restricts the chart read to the recent reporting window.
+    @Query(
+            """
             select p from ProgressEvent p where p.userId = :userId and p.lastUpdated >= :start
             order by p.lastUpdated, p.id
             """)
@@ -20,22 +23,28 @@ public interface ProgressRepository extends JpaRepository<ProgressEvent, Integer
 
     int countByUserIdAndXpGreaterThan(int userId, int xp);
 
+    // Sums awarded progress across the user's courses.
     @Query("select coalesce(sum(p.xp), 0) from ProgressEvent p where p.userId = :userId")
     long findTotalXp(int userId);
 
-    @Query("""
+    @Query(
+            """
             select coalesce((select sum(p.xp) from ProgressEvent p), 0) * 1.0
                 / greatest((select count(u) from UserAccount u), 1)
             """)
     double averageXp();
 
-    @Query("""
+    // The streak calculation only needs dates from positive XP rows.
+    @Query(
+            """
             select p.lastUpdated from ProgressEvent p where p.userId = :userId and p.xp > 0
             order by p.lastUpdated desc
             """)
     List<LocalDateTime> findActivityTimes(int userId);
 
-    @Query("""
+    // The ranking is calculated and limited in the database.
+    @Query(
+            """
             select new com.interviewai.backend.dto.response.LeaderboardEntry(u.username, coalesce(sum(p.xp), 0))
             from UserAccount u left join ProgressEvent p on p.userId = u.id
             where u.active = true group by u.id, u.username
@@ -43,13 +52,16 @@ public interface ProgressRepository extends JpaRepository<ProgressEvent, Integer
             """)
     List<LeaderboardEntry> leaderboard(Pageable page);
 
-    @Query("""
+    // Groups active learners by date for the administration trend.
+    @Query(
+            """
             select cast(p.lastUpdated as LocalDate) as day, count(distinct p.userId) as total
             from ProgressEvent p where p.lastUpdated >= :start and p.xp > 0
             group by cast(p.lastUpdated as LocalDate) order by day
             """)
     List<DailyCount> countDailyUsage(LocalDateTime start);
 
+    // An XP reset clears scores while the progress rows remain.
     @Modifying
     @Query("update ProgressEvent p set p.xp = 0 where p.userId = :userId")
     void resetXp(int userId);

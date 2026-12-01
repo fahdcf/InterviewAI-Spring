@@ -9,10 +9,14 @@
            xmlns:fx="http://javafx.com/fxml/1"
            fx:controller="com.interviewai.desktop.feature.connection.ConnectionController"
            prefWidth="560" prefHeight="320" styleClass="dark-root" stylesheets="@../css/connection.css">
+    <!-- Keep connection diagnostics on a separate screen before sign-in. -->
     <VBox alignment="CENTER" spacing="14" maxWidth="420" maxHeight="200" styleClass="auth-dark">
         <Label text="InterviewAI" styleClass="title-dark"/>
+        <!-- Show the address being tested so users can verify the configuration. -->
         <Label fx:id="addressLabel" styleClass="subtitle-dark" wrapText="true"/>
+        <!-- The health check updates this label with its latest result. -->
         <Label fx:id="statusLabel" styleClass="subtitle-dark" wrapText="true"/>
+        <!-- Allow another probe after the first request has completed. -->
         <Button fx:id="retryButton" text="Check connection" onAction="#checkConnection"
                 styleClass="btn-primary-blue"/>
         <Button text="Back to sign-in" onAction="#onBack" styleClass="button-link"/>

@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+// Uses a local HTTP fixture to verify how the desktop handles bearer credentials.
 class AuthApiTest {
 
     private static final String TOKEN = "synthetic-bearer-token";
@@ -61,8 +62,10 @@ class AuthApiTest {
         server.stop(0);
     }
 
+    // Check that the same credential covers ordinary JSON requests and CV uploads.
     @Test
-    void loginReadsAccountAndSendsBearerForEveryProtectedMethodAndMultipartUpload() throws Exception {
+    void loginReadsAccountAndSendsBearerForEveryProtectedMethodAndMultipartUpload()
+            throws Exception {
         AccountSummary accountSummary = authApi.login("candidate", "example-password");
         assertEquals("Candidate", accountSummary.getUsername());
         assertNull(authorization.get());
@@ -80,19 +83,27 @@ class AuthApiTest {
         assertNull(cookie.get());
     }
 
+    // A permission error should leave the current login usable.
     @Test
     void forbiddenDoesNotClearCredentialsButUnauthorizedDoes() throws Exception {
         authApi.login("candidate", "example-password");
         status.set(403);
-        assertEquals(403, assertThrows(ApiException.class, () -> apiClient.getJson("/api/v1/test")).getStatus());
+        assertEquals(
+                403,
+                assertThrows(ApiException.class, () -> apiClient.getJson("/api/v1/test"))
+                        .getStatus());
         status.set(401);
-        assertEquals(401, assertThrows(ApiException.class, () -> apiClient.getJson("/api/v1/test")).getStatus());
+        assertEquals(
+                401,
+                assertThrows(ApiException.class, () -> apiClient.getJson("/api/v1/test"))
+                        .getStatus());
         assertEquals("Bearer " + TOKEN, authorization.get());
         status.set(200);
         apiClient.getJson("/api/v1/test");
         assertNull(authorization.get());
     }
 
+    // The sign-out action only removes the desktop's saved credential.
     @Test
     void logoutClearsTheLocalTokenWithoutAnHttpRequest() throws Exception {
         authApi.login("candidate", "example-password");
@@ -107,14 +118,18 @@ class AuthApiTest {
         assertNull(authorization.get());
     }
 
+    // A client must keep credentials scoped to its configured backend.
     @Test
-    void aDifferentBackendStartsWithoutCredentialsAndCannotBeReachedByAnAbsoluteRoute() throws Exception {
+    void aDifferentBackendStartsWithoutCredentialsAndCannotBeReachedByAnAbsoluteRoute()
+            throws Exception {
         authApi.login("candidate", "example-password");
         HttpServer nextBackend = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         nextBackend.createContext("/api/v1/test", exchange -> reply(exchange, 200, "{}"));
         nextBackend.start();
         try {
-            assertThrows(IllegalArgumentException.class, () -> apiClient.getJson(origin(nextBackend) + "/api/v1/test"));
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> apiClient.getJson(origin(nextBackend) + "/api/v1/test"));
             new ApiClient(origin(nextBackend), httpClient).getJson("/api/v1/test");
             assertNull(authorization.get());
         } finally {
@@ -122,33 +137,40 @@ class AuthApiTest {
         }
     }
 
+    // A delayed sign-in result must not restore a discarded credential.
     @Test
     void lateLoginCannotRestoreCredentialsAfterNavigation() throws Exception {
         CountDownLatch received = new CountDownLatch(1);
         CountDownLatch finish = new CountDownLatch(1);
         server.removeContext("/api/v1/auth/login");
-        server.createContext("/api/v1/auth/login", exchange -> {
-            received.countDown();
-            try {
-                if (finish.await(5, TimeUnit.SECONDS)) {
-                    reply(exchange, 200, loginJson());
-                } else {
-                    exchange.close();
-                }
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                exchange.close();
-            }
-        });
+        server.createContext(
+                "/api/v1/auth/login",
+                exchange -> {
+                    received.countDown();
+                    try {
+                        if (finish.await(5, TimeUnit.SECONDS)) {
+                            reply(exchange, 200, loginJson());
+                        } else {
+                            exchange.close();
+                        }
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        exchange.close();
+                    }
+                });
         try (var executor = Executors.newSingleThreadExecutor()) {
-            var pendingAccountSummary = executor.submit(() -> authApi.login("candidate", "example-password"));
+            var pendingAccountSummary =
+                    executor.submit(() -> authApi.login("candidate", "example-password"));
             try {
                 assertTrue(received.await(5, TimeUnit.SECONDS));
                 authApi.clearAuthentication();
             } finally {
                 finish.countDown();
             }
-            var error = assertThrows(ExecutionException.class, () -> pendingAccountSummary.get(5, TimeUnit.SECONDS));
+            var error =
+                    assertThrows(
+                            ExecutionException.class,
+                            () -> pendingAccountSummary.get(5, TimeUnit.SECONDS));
             assertInstanceOf(InterruptedException.class, error.getCause());
             apiClient.getJson("/api/v1/test");
             assertNull(authorization.get());
@@ -159,7 +181,8 @@ class AuthApiTest {
         return """
                 {"accessToken":"%s","tokenType":"Bearer","expiresAt":"2099-01-01T00:00:00Z",
                  "account":{"id":1,"username":"Candidate"}}
-                """.formatted(TOKEN);
+                """
+                .formatted(TOKEN);
     }
 
     private URI origin(HttpServer target) {

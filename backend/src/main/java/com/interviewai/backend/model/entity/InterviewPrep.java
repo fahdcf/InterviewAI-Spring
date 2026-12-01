@@ -9,6 +9,7 @@ import jakarta.persistence.Table;
 
 import java.time.LocalDateTime;
 
+// Links the technical and soft-skills courses from one generation request.
 @Entity
 @Table(name = "interview_prep")
 public class InterviewPrep {
@@ -17,20 +18,27 @@ public class InterviewPrep {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
 
+    // Pairs are scoped to the candidate who requested them.
     @Column(name = "user_id", nullable = false)
     private int userId;
 
+    // This reference can become empty when the course is deleted.
     @Column(name = "technical_course_id")
     private Integer technicalCourseId;
 
     @Column(name = "softskills_course_id")
     private Integer softSkillsCourseId;
 
-    @Column(name = "created_at", columnDefinition = "timestamp", insertable = false, updatable = false, nullable = false)
+    // The dashboard uses newest pairs first when restoring a course.
+    @Column(
+            name = "created_at",
+            columnDefinition = "timestamp",
+            insertable = false,
+            updatable = false,
+            nullable = false)
     private LocalDateTime createdAt;
 
-    protected InterviewPrep() {
-    }
+    protected InterviewPrep() {}
 
     public InterviewPrep(int userId, Integer technicalCourseId, Integer softSkillsCourseId) {
         this.userId = userId;
@@ -38,7 +46,15 @@ public class InterviewPrep {
         this.softSkillsCourseId = softSkillsCourseId;
     }
 
-    public Integer getId() { return id; }
-    public Integer getTechnicalCourseId() { return technicalCourseId; }
-    public Integer getSoftSkillsCourseId() { return softSkillsCourseId; }
+    public Integer getId() {
+        return id;
+    }
+
+    public Integer getTechnicalCourseId() {
+        return technicalCourseId;
+    }
+
+    public Integer getSoftSkillsCourseId() {
+        return softSkillsCourseId;
+    }
 }

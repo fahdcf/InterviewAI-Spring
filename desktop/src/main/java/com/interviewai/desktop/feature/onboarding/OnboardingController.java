@@ -26,6 +26,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
+// Loads the candidate's interview settings and starts course generation.
 public class OnboardingController extends ScreenController {
 
     private final AccountSummary accountSummary;
@@ -45,9 +46,13 @@ public class OnboardingController extends ScreenController {
     @FXML private Label statusLabel;
 
     private Path cv;
+    // Keep the same request ID across retries from this screen.
     private UUID generationRequest;
 
-    public OnboardingController(AccountSummary accountSummary, OnboardingApi onboardingApi, CourseJobApi courseJobApi,
+    public OnboardingController(
+            AccountSummary accountSummary,
+            OnboardingApi onboardingApi,
+            CourseJobApi courseJobApi,
             DesktopNavigator desktopNavigator,
             Executor executor) {
         this.accountSummary = accountSummary;
@@ -57,50 +62,58 @@ public class OnboardingController extends ScreenController {
         this.executor = executor;
     }
 
+    // Restore saved preferences when the onboarding form opens.
     @FXML
     private void initialize() {
         configureOptions(interviewType, "JOB", "VISA", "INTERNSHIP", "UNIVERSITY");
         configureOptions(language, "ENGLISH", "FRENCH", "ARABIC", "SPANISH");
         configureOptions(timeline, "TOMORROW", "THIS_WEEK", "LATER");
-        run("Loading preferences…", onboardingApi::load, onboardingPreferences -> {
-            if (onboardingPreferences != null) {
-                interviewType.setValue(onboardingPreferences.getInterviewType());
-                language.setValue(onboardingPreferences.getLanguage());
-                timeline.setValue(onboardingPreferences.getTimeline());
-                context.setText(onboardingPreferences.getContext());
-                description.setText(onboardingPreferences.getDescription());
-            }
-            showSavedCv(onboardingPreferences != null && onboardingPreferences.isHasCv());
-            statusLabel.setText("");
-        });
+        run(
+                "Loading preferences…",
+                onboardingApi::load,
+                onboardingPreferences -> {
+                    if (onboardingPreferences != null) {
+                        interviewType.setValue(onboardingPreferences.getInterviewType());
+                        language.setValue(onboardingPreferences.getLanguage());
+                        timeline.setValue(onboardingPreferences.getTimeline());
+                        context.setText(onboardingPreferences.getContext());
+                        description.setText(onboardingPreferences.getDescription());
+                    }
+                    showSavedCv(onboardingPreferences != null && onboardingPreferences.isHasCv());
+                    statusLabel.setText("");
+                });
     }
 
     private void configureOptions(ComboBox<String> picker, String... options) {
         picker.getItems().setAll(options);
-        picker.setConverter(new StringConverter<>() {
-            @Override
-            public String toString(String value) {
-                if (value == null) {
-                    return "";
-                }
-                String lower = value.toLowerCase(Locale.ROOT).replace('_', ' ');
-                return Character.toUpperCase(lower.charAt(0)) + lower.substring(1);
-            }
+        picker.setConverter(
+                new StringConverter<>() {
+                    @Override
+                    public String toString(String value) {
+                        if (value == null) {
+                            return "";
+                        }
+                        String lower = value.toLowerCase(Locale.ROOT).replace('_', ' ');
+                        return Character.toUpperCase(lower.charAt(0)) + lower.substring(1);
+                    }
 
-            @Override
-            public String fromString(String label) {
-                throw new UnsupportedOperationException("Choose a listed option.");
-            }
-        });
+                    @Override
+                    public String fromString(String label) {
+                        throw new UnsupportedOperationException("Choose a listed option.");
+                    }
+                });
         picker.getSelectionModel().selectFirst();
     }
 
+    // Pick an optional file while keeping the existing CV until saving succeeds.
     @FXML
     private void chooseCv() {
         FileChooser chooser = new FileChooser();
         chooser.setTitle("Choose your CV");
-        chooser.getExtensionFilters().add(
-                new FileChooser.ExtensionFilter("Documents (PDF, DOCX, DOC)", "*.pdf", "*.docx", "*.doc"));
+        chooser.getExtensionFilters()
+                .add(
+                        new FileChooser.ExtensionFilter(
+                                "Documents (PDF, DOCX, DOC)", "*.pdf", "*.docx", "*.doc"));
         File chosen = chooser.showOpenDialog(form.getScene().getWindow());
         if (chosen != null) {
             cv = chosen.toPath();
@@ -138,17 +151,25 @@ public class OnboardingController extends ScreenController {
                 generationRequest = UUID.randomUUID();
             }
             UUID request = generationRequest;
-            run("Starting course generation…", () -> {
-                onboardingApi.save(onboardingPreferences, file);
-                return courseJobApi.start(request);
-            }, courseJobStatus -> desktopNavigator.showCourseJob(accountSummary, courseJobStatus));
+            run(
+                    "Starting course generation…",
+                    () -> {
+                        // Save preferences first because the job snapshots the stored values.
+                        onboardingApi.save(onboardingPreferences, file);
+                        return courseJobApi.start(request);
+                    },
+                    courseJobStatus ->
+                            desktopNavigator.showCourseJob(accountSummary, courseJobStatus));
             return;
         }
-        run("Saving preferences…", () -> onboardingApi.save(onboardingPreferences, file), savedOnboardingPreferences -> {
-            cv = null;
-            showSavedCv(savedOnboardingPreferences.isHasCv());
-            statusLabel.setText("Your preferences are saved.");
-        });
+        run(
+                "Saving preferences…",
+                () -> onboardingApi.save(onboardingPreferences, file),
+                savedOnboardingPreferences -> {
+                    cv = null;
+                    showSavedCv(savedOnboardingPreferences.isHasCv());
+                    statusLabel.setText("Your preferences are saved.");
+                });
     }
 
     @FXML
@@ -156,6 +177,7 @@ public class OnboardingController extends ScreenController {
         desktopNavigator.showDashboard(accountSummary);
     }
 
+    // Reflect the backend's saved CV state without exposing extracted text.
     private void showSavedCv(boolean hasCv) {
         removeCv.setSelected(false);
         removeCv.setVisible(hasCv);
@@ -166,25 +188,31 @@ public class OnboardingController extends ScreenController {
     private <T> void run(String message, Callable<T> action, Consumer<T> success) {
         form.setDisable(true);
         statusLabel.setText(message);
-        Task<T> task = new Task<>() {
-            @Override
-            protected T call() throws Exception {
-                return action.call();
-            }
-        };
-        task.setOnSucceeded(event -> {
-            form.setDisable(false);
-            success.accept(task.getValue());
-        });
-        task.setOnFailed(event -> {
-            form.setDisable(false);
-            if (task.getException() instanceof ApiException error && error.getStatus() == 401) {
-                desktopNavigator.showLogin("Sign in again to continue.");
-                return;
-            }
-            statusLabel.setText(task.getException() instanceof ApiException error
-                    ? error.getMessage() : "Could not complete the request. Check your connection and file.");
-        });
+        Task<T> task =
+                new Task<>() {
+                    @Override
+                    protected T call() throws Exception {
+                        return action.call();
+                    }
+                };
+        task.setOnSucceeded(
+                event -> {
+                    form.setDisable(false);
+                    success.accept(task.getValue());
+                });
+        task.setOnFailed(
+                event -> {
+                    form.setDisable(false);
+                    if (task.getException() instanceof ApiException error
+                            && error.getStatus() == 401) {
+                        desktopNavigator.showLogin("Sign in again to continue.");
+                        return;
+                    }
+                    statusLabel.setText(
+                            task.getException() instanceof ApiException error
+                                    ? error.getMessage()
+                                    : "Could not complete the request. Check your connection and file.");
+                });
         submit(task, executor);
     }
 }

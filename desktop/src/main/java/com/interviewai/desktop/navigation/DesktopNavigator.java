@@ -30,6 +30,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.concurrent.Executor;
 
+// Creates each screen and replaces the content of the main window.
 public class DesktopNavigator {
 
     private final Stage stage;
@@ -46,9 +47,19 @@ public class DesktopNavigator {
     private final Executor executor;
     private final String backendAddress;
 
-    public DesktopNavigator(Stage stage, AuthApi authApi, HealthApi healthApi, DashboardApi dashboardApi, Executor executor,
-            OnboardingApi onboardingApi, CourseJobApi courseJobApi, PracticeApi practiceApi, ProgressApi progressApi,
-            ProfileApi profileApi, AdminApi adminApi, String backendAddress) {
+    public DesktopNavigator(
+            Stage stage,
+            AuthApi authApi,
+            HealthApi healthApi,
+            DashboardApi dashboardApi,
+            Executor executor,
+            OnboardingApi onboardingApi,
+            CourseJobApi courseJobApi,
+            PracticeApi practiceApi,
+            ProgressApi progressApi,
+            ProfileApi profileApi,
+            AdminApi adminApi,
+            String backendAddress) {
         this.stage = stage;
         stage.setOnHidden(event -> dispose());
         this.authApi = authApi;
@@ -66,7 +77,9 @@ public class DesktopNavigator {
 
     public void showLogin(String message) {
         authApi.clearAuthentication();
-        show("login-view.fxml", new LoginController(authApi, courseJobApi, this, executor, message));
+        show(
+                "login-view.fxml",
+                new LoginController(authApi, courseJobApi, this, executor, message));
     }
 
     public void showRegistration() {
@@ -74,9 +87,12 @@ public class DesktopNavigator {
         show("register-view.fxml", new RegisterController(authApi, this, executor));
     }
 
+    // Choose the staff or candidate starting screen from the account response.
     public void showAccount(AccountSummary accountSummary) {
         if (accountSummary.isAdministrator()) {
-            show("admin-view.fxml", new AdminController(accountSummary, adminApi, authApi, this, executor));
+            show(
+                    "admin-view.fxml",
+                    new AdminController(accountSummary, adminApi, authApi, this, executor));
         } else {
             showDashboard(accountSummary, true);
         }
@@ -86,35 +102,58 @@ public class DesktopNavigator {
         showDashboard(accountSummary, false);
     }
 
+    // When appropriate, an empty dashboard leads the candidate into onboarding.
     private void showDashboard(AccountSummary accountSummary, boolean onboardingWhenEmpty) {
-        show("dashboard-view.fxml", new DashboardController(accountSummary, authApi, dashboardApi, this, executor,
-                onboardingWhenEmpty));
+        show(
+                "dashboard-view.fxml",
+                new DashboardController(
+                        accountSummary,
+                        authApi,
+                        dashboardApi,
+                        this,
+                        executor,
+                        onboardingWhenEmpty));
     }
 
     public void showOnboarding(AccountSummary accountSummary) {
-        show("onboarding-view.fxml", new OnboardingController(accountSummary, onboardingApi, courseJobApi, this, executor));
+        show(
+                "onboarding-view.fxml",
+                new OnboardingController(
+                        accountSummary, onboardingApi, courseJobApi, this, executor));
     }
 
     public void showCourseJob(AccountSummary accountSummary, CourseJobStatus courseJobStatus) {
-        show("course-waiting-view.fxml", new CourseWaitingController(accountSummary, courseJobApi, this, executor, courseJobStatus));
+        show(
+                "course-waiting-view.fxml",
+                new CourseWaitingController(
+                        accountSummary, courseJobApi, this, executor, courseJobStatus));
     }
 
-    public void showPractice(AccountSummary accountSummary, int courseId, Integer chapterId, boolean review) {
-        show("practice-view.fxml",
-                new PracticeController(accountSummary, practiceApi, this, executor, courseId, chapterId, review));
+    public void showPractice(
+            AccountSummary accountSummary, int courseId, Integer chapterId, boolean review) {
+        show(
+                "practice-view.fxml",
+                new PracticeController(
+                        accountSummary, practiceApi, this, executor, courseId, chapterId, review));
     }
 
     public void showProgress(AccountSummary accountSummary) {
-        show("progress-view.fxml", new ProgressController(accountSummary, progressApi, this, executor));
+        show(
+                "progress-view.fxml",
+                new ProgressController(accountSummary, progressApi, this, executor));
     }
 
     public void showProfile(AccountSummary accountSummary) {
-        show("profile-view.fxml", new ProfileController(accountSummary, profileApi, this, executor));
+        show(
+                "profile-view.fxml",
+                new ProfileController(accountSummary, profileApi, this, executor));
     }
 
+    // Display connection status for the currently configured backend.
     public void showConnection() {
         authApi.clearAuthentication();
-        show("connection-view.fxml",
+        show(
+                "connection-view.fxml",
                 new ConnectionController(healthApi, executor, backendAddress, () -> showLogin("")));
     }
 
@@ -123,12 +162,14 @@ public class DesktopNavigator {
         disposeScreen();
     }
 
+    // Mark the previous controller inactive before opening another screen.
     private void disposeScreen() {
         if (currentScreenController != null) {
             currentScreenController.dispose();
         }
     }
 
+    // Connect the controller to its FXML and initialize the scene.
     private void show(String view, ScreenController screenController) {
         FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/" + view));
         loader.setControllerFactory(controllerType -> screenController);

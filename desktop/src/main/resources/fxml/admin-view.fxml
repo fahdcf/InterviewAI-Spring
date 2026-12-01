@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
+
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.chart.CategoryAxis?>
 <?import javafx.scene.chart.LineChart?>
@@ -19,7 +20,10 @@
 <BorderPane fx:id="page" xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1"
             fx:controller="com.interviewai.desktop.feature.admin.AdminController"
             stylesheets="@../css/connection.css" styleClass="dark-root">
-    <padding><Insets top="16" right="20" bottom="16" left="20"/></padding>
+    <padding>
+        <Insets top="16" right="20" bottom="16" left="20"/>
+    </padding>
+    <!-- Keep the signed-in header and navigation accessible from all tabs. -->
     <top>
         <VBox spacing="6">
             <Label fx:id="welcome" styleClass="title-dark" wrapText="true"/>
@@ -32,16 +36,24 @@
         </VBox>
     </top>
     <center>
+        <!-- The controller controls which sections the account can open. -->
         <TabPane fx:id="tabs" tabClosingPolicy="UNAVAILABLE">
+            <!-- The overview groups activity trends and onboarding categories. -->
             <Tab fx:id="overviewTab" text="Overview">
                 <ScrollPane fitToWidth="true">
                     <VBox spacing="10" styleClass="dark-root">
-                        <padding><Insets top="12" right="12" bottom="12" left="12"/></padding>
+                        <padding>
+                            <Insets top="12" right="12" bottom="12" left="12"/>
+                        </padding>
                         <Label fx:id="overview" wrapText="true" styleClass="subtitle-dark"/>
                         <LineChart fx:id="trends" title="Recent activity" animated="false" prefHeight="230"
                                    styleClass="progress-chart">
-                            <xAxis><CategoryAxis tickLabelFill="#cbd5e1"/></xAxis>
-                            <yAxis><NumberAxis tickLabelFill="#cbd5e1"/></yAxis>
+                            <xAxis>
+                                <CategoryAxis tickLabelFill="#cbd5e1"/>
+                            </xAxis>
+                            <yAxis>
+                                <NumberAxis tickLabelFill="#cbd5e1"/>
+                            </yAxis>
                         </LineChart>
                         <FlowPane hgap="8" vgap="8">
                             <PieChart animated="false" fx:id="interviewTypes" title="Interview types" prefWidth="305"
@@ -52,10 +64,13 @@
                     </VBox>
                 </ScrollPane>
             </Tab>
+            <!-- Staff can search, page through, and edit user accounts here. -->
             <Tab fx:id="userTab" text="Users">
                 <ScrollPane fitToWidth="true">
                     <VBox spacing="10" styleClass="dark-root">
-                        <padding><Insets top="12" right="12" bottom="12" left="12"/></padding>
+                        <padding>
+                            <Insets top="12" right="12" bottom="12" left="12"/>
+                        </padding>
                         <FlowPane hgap="8" vgap="8">
                             <TextField fx:id="userSearch" promptText="Username or email" onAction="#searchUsers"/>
                             <ComboBox fx:id="statusFilter" promptText="Status"/>
@@ -70,6 +85,7 @@
                         <Label fx:id="userDetails" text="Select a user." styleClass="subtitle-dark" wrapText="true"/>
                         <FlowPane hgap="8" vgap="8">
                             <TextField fx:id="userEmail" promptText="User email"/>
+                            <!-- The role list is supplied by the backend. -->
                             <ComboBox fx:id="userRole" promptText="Role"/>
                             <Button text="Save" onAction="#saveUser"/>
                             <Button text="Suspend / activate" onAction="#toggleUser"/>
@@ -79,10 +95,13 @@
                     </VBox>
                 </ScrollPane>
             </Tab>
+            <!-- Keep course search and destructive actions in their own tab. -->
             <Tab fx:id="courseTab" text="Courses">
                 <ScrollPane fitToWidth="true">
                     <VBox spacing="10" styleClass="dark-root">
-                        <padding><Insets top="12" right="12" bottom="12" left="12"/></padding>
+                        <padding>
+                            <Insets top="12" right="12" bottom="12" left="12"/>
+                        </padding>
                         <FlowPane hgap="8" vgap="8">
                             <TextField fx:id="courseSearch" promptText="Course title or owner" onAction="#searchCourses"/>
                             <ComboBox fx:id="courseFilter" promptText="Status"/>

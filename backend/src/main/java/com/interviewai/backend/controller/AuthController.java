@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+// Exposes registration, sign-in, and the signed-in account lookup.
 @RestController
 @RequestMapping("/api/v1")
 public class AuthController {
@@ -28,20 +29,25 @@ public class AuthController {
         this.accountService = accountService;
     }
 
+    // Registration responds with the created account without beginning a session.
     @PostMapping("/auth/register")
     @ResponseStatus(HttpStatus.CREATED)
     public AccountResponse register(@Valid @RequestBody RegisterRequest registerRequest) {
         return accountService.register(registerRequest);
     }
 
+    // The response includes a bearer token and uses no-store caching.
     @PostMapping("/auth/login")
     public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest loginRequest) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
                 .body(accountService.signIn(loginRequest));
     }
 
+    // The lookup uses the identity authenticated by Spring.
     @GetMapping("/me")
-    public AccountResponse currentAccount(@AuthenticationPrincipal AccountPrincipal accountPrincipal) {
+    public AccountResponse currentAccount(
+            @AuthenticationPrincipal AccountPrincipal accountPrincipal) {
         return accountService.getActiveAccount(accountPrincipal.getUserId());
     }
 }

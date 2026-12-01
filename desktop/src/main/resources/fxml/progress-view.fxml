@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
+
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.chart.BarChart?>
 <?import javafx.scene.chart.CategoryAxis?>
@@ -16,20 +17,29 @@
             fx:controller="com.interviewai.desktop.feature.progress.ProgressController"
             stylesheets="@../css/connection.css">
     <VBox fx:id="content" spacing="10" styleClass="dark-root">
-        <padding><Insets top="20" right="28" bottom="20" left="28"/></padding>
+        <padding>
+            <Insets top="20" right="28" bottom="20" left="28"/>
+        </padding>
         <FlowPane hgap="10">
             <Button text="Back to dashboard" onAction="#back" styleClass="button-link"/>
             <Button text="Refresh" onAction="#refresh" styleClass="button-link"/>
         </FlowPane>
         <Label text="Your progress" styleClass="title-dark"/>
+        <!-- Display the current practice totals before the detailed sections. -->
         <Label fx:id="summaryLabel" styleClass="subtitle-dark" wrapText="true"/>
         <Label fx:id="statusLabel" styleClass="subtitle-dark" wrapText="true"/>
+        <!-- The chart uses daily values returned with the progress summary. -->
         <BarChart fx:id="xpChart" prefHeight="210" legendVisible="false" animated="false"
                   title="XP earned in the last 7 days" styleClass="progress-chart">
-            <xAxis><CategoryAxis tickLabelFill="#cbd5e1"/></xAxis>
-            <yAxis><NumberAxis tickLabelFill="#cbd5e1"/></yAxis>
+            <xAxis>
+                <CategoryAxis tickLabelFill="#cbd5e1"/>
+            </xAxis>
+            <yAxis>
+                <NumberAxis tickLabelFill="#cbd5e1"/>
+            </yAxis>
         </BarChart>
         <Label text="Goals" styleClass="title-dark"/>
+        <!-- Selecting a saved goal fills the edit controls. -->
         <ListView fx:id="goals" prefHeight="140"/>
         <FlowPane hgap="8" vgap="8">
             <TextField fx:id="goalName" promptText="Goal name" styleClass="input-dark"/>
@@ -42,11 +52,13 @@
         <Label text="Quests" styleClass="title-dark"/>
         <Label text="Daily · Answer questions" styleClass="subtitle-dark"/>
         <Label fx:id="dailyLabel" styleClass="subtitle-dark"/>
+        <!-- Reward buttons stay disabled until eligibility has been loaded. -->
         <Button fx:id="dailyClaim" text="Claim daily reward" onAction="#claimDaily" disable="true"/>
         <Label text="Monthly · Complete chapters" styleClass="subtitle-dark"/>
         <Label fx:id="monthlyLabel" styleClass="subtitle-dark"/>
         <Button fx:id="monthlyClaim" text="Claim monthly reward" onAction="#claimMonthly" disable="true"/>
         <Label text="Leaderboard" styleClass="title-dark"/>
+        <!-- The candidate can compare XP totals from the shared leaderboard. -->
         <ListView fx:id="rankings" prefHeight="150"/>
     </VBox>
 </ScrollPane>

@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
+// Routes staff requests to the service that enforces administrative permissions.
 @RestController
 @RequestMapping("/api/v1/admin")
 public class AdminController {
@@ -33,9 +34,12 @@ public class AdminController {
         this.adminService = adminService;
     }
 
+    // Search and paging values are passed to the service unchanged.
     @GetMapping("/users")
-    public AdminPage<AdminUser> users(@RequestParam(defaultValue = "") String search,
-            @RequestParam(defaultValue = "") String status, @RequestParam(defaultValue = "") String role,
+    public AdminPage<AdminUser> users(
+            @RequestParam(defaultValue = "") String search,
+            @RequestParam(defaultValue = "") String status,
+            @RequestParam(defaultValue = "") String role,
             @RequestParam(defaultValue = "0") int page) {
         return adminService.users(search, status, role, page);
     }
@@ -50,18 +54,21 @@ public class AdminController {
         return adminService.user(id);
     }
 
+    // Only supplied fields are sent to the account update operation.
     @PatchMapping("/users/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void editUser(@PathVariable int id, @Valid @RequestBody UserEdit userEdit) {
         adminService.editUser(id, userEdit.email(), userEdit.role(), userEdit.active());
     }
 
+    // This endpoint clears XP while retaining lesson progress.
     @PostMapping("/users/{id}/xp-reset")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void resetXp(@PathVariable int id) {
         adminService.reset(id, false);
     }
 
+    // A full reset clears the candidate's learning progress as well as XP.
     @PostMapping("/users/{id}/progress-reset")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void resetProgress(@PathVariable int id) {
@@ -69,8 +76,10 @@ public class AdminController {
     }
 
     @GetMapping("/courses")
-    public AdminPage<AdminCourse> courses(@RequestParam(defaultValue = "") String search,
-            @RequestParam(defaultValue = "") String status, @RequestParam(defaultValue = "0") int page) {
+    public AdminPage<AdminCourse> courses(
+            @RequestParam(defaultValue = "") String search,
+            @RequestParam(defaultValue = "") String status,
+            @RequestParam(defaultValue = "0") int page) {
         return adminService.courses(search, status, page);
     }
 
@@ -91,14 +100,14 @@ public class AdminController {
         adminService.deleteCourse(id);
     }
 
+    // Both administration summary URLs share one service result.
     @GetMapping({"/overview", "/analytics"})
     public AdminOverview overview() {
         return adminService.overview();
     }
 
-    public record UserEdit(@Email @Size(max = 255) String email, @Size(max = 50) String role, Boolean active) {
-    }
+    public record UserEdit(
+            @Email @Size(max = 255) String email, @Size(max = 50) String role, Boolean active) {}
 
-    public record CourseStatus(@NotBlank String status) {
-    }
+    public record CourseStatus(@NotBlank String status) {}
 }

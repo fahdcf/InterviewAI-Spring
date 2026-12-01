@@ -23,22 +23,37 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+// Checks bearer token issuance, validation, and startup settings.
 class JwtServiceTest {
 
     private static final String ISSUER = "test-issuer";
-    private static final byte[] KEY = "synthetic-key-for-jwt-unit-tests-only".getBytes(java.nio.charset.StandardCharsets.UTF_8);
-    private final JwtService jwtService = new JwtService(Base64.getEncoder().encodeToString(KEY), ISSUER, 30);
+    private static final byte[] KEY =
+            "synthetic-key-for-jwt-unit-tests-only"
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    private final JwtService jwtService =
+            new JwtService(Base64.getEncoder().encodeToString(KEY), ISSUER, 30);
 
+    // The token carries the account ID and version used for each request.
     @Test
     void issuesHs256AccessTokenForStableIdentityAndCredentialVersion() throws Exception {
         var account = new UserAccount("test-user", "synthetic@example.test", "hash");
         ReflectionTestUtils.setField(account, "id", 42);
         ReflectionTestUtils.setField(account, "credentialVersion", 9);
         var jwt = jwtService.issue(new AccountPrincipal(account, List.of()));
-        assertEquals("HS256", SignedJWT.parse(jwt.getTokenValue()).getHeader().getAlgorithm().getName());
+        assertEquals(
+                "HS256", SignedJWT.parse(jwt.getTokenValue()).getHeader().getAlgorithm().getName());
         assertEquals("42", jwt.getSubject());
-        assertEquals(Duration.ofMinutes(30), Duration.between(jwt.getIssuedAt(), jwt.getExpiresAt()));
-        for (String claim : List.of("password", "passwordHash", "username", "email", "roles", "permissions", "jti")) {
+        assertEquals(
+                Duration.ofMinutes(30), Duration.between(jwt.getIssuedAt(), jwt.getExpiresAt()));
+        for (String claim :
+                List.of(
+                        "password",
+                        "passwordHash",
+                        "username",
+                        "email",
+                        "roles",
+                        "permissions",
+                        "jti")) {
             assertFalse(jwt.getClaims().containsKey(claim));
         }
         var tokenClaims = jwtService.validate(jwt.getTokenValue());
@@ -46,23 +61,47 @@ class JwtServiceTest {
         assertEquals(9, tokenClaims.credentialVersion());
     }
 
+    // Use synthetic claims to exercise each independent validation rule.
     @Test
     void rejectsExpiredTokensWrongIssuerWrongSignatureAndInvalidClaims() {
         Instant now = Instant.now();
-        assertThrows(JwtException.class, () -> jwtService.validate(sign(claims()
-                .issuedAt(now.minusSeconds(90)).expiresAt(now.minusSeconds(1)), KEY)));
-        assertThrows(JwtException.class, () -> jwtService.validate(sign(claims().issuer("another-issuer"), KEY)));
+        assertThrows(
+                JwtException.class,
+                () ->
+                        jwtService.validate(
+                                sign(
+                                        claims().issuedAt(now.minusSeconds(90))
+                                                .expiresAt(now.minusSeconds(1)),
+                                        KEY)));
+        assertThrows(
+                JwtException.class,
+                () -> jwtService.validate(sign(claims().issuer("another-issuer"), KEY)));
         byte[] anotherKey = KEY.clone();
         anotherKey[0] ^= 1;
         assertThrows(JwtException.class, () -> jwtService.validate(sign(claims(), anotherKey)));
-        assertThrows(JwtException.class, () -> jwtService.validate(sign(claims().subject("username"), KEY)));
-        assertThrows(JwtException.class, () -> jwtService.validate(sign(claims().claim("credential_version", -1), KEY)));
-        assertThrows(JwtException.class, () -> jwtService.validate(sign(claims().claim("credential_version", "9"), KEY)));
-        assertThrows(JwtException.class, () -> jwtService.validate(sign(claims().claims(c -> c.remove("exp")), KEY)));
-        assertThrows(JwtException.class, () -> jwtService.validate(sign(claims().claims(c -> c.remove("iat")), KEY)));
-        assertThrows(JwtException.class, () -> jwtService.validate(sign(claims().claims(c -> c.remove("credential_version")), KEY)));
+        assertThrows(
+                JwtException.class,
+                () -> jwtService.validate(sign(claims().subject("username"), KEY)));
+        assertThrows(
+                JwtException.class,
+                () -> jwtService.validate(sign(claims().claim("credential_version", -1), KEY)));
+        assertThrows(
+                JwtException.class,
+                () -> jwtService.validate(sign(claims().claim("credential_version", "9"), KEY)));
+        assertThrows(
+                JwtException.class,
+                () -> jwtService.validate(sign(claims().claims(c -> c.remove("exp")), KEY)));
+        assertThrows(
+                JwtException.class,
+                () -> jwtService.validate(sign(claims().claims(c -> c.remove("iat")), KEY)));
+        assertThrows(
+                JwtException.class,
+                () ->
+                        jwtService.validate(
+                                sign(claims().claims(c -> c.remove("credential_version")), KEY)));
     }
 
+    // Older tokens must stay invalid after the migration removes individual revocation storage.
     @Test
     void rejectsTheV9TokenFormatAfterRevocationTableRemoval() {
         String oldToken = sign(claims().id(UUID.randomUUID().toString()), KEY);
@@ -80,13 +119,22 @@ class JwtServiceTest {
 
     private JwtClaimsSet.Builder claims() {
         Instant now = Instant.now();
-        return JwtClaimsSet.builder().issuer(ISSUER).subject("42")
-                .issuedAt(now.minusSeconds(5)).expiresAt(now.plusSeconds(60)).claim("credential_version", 9);
+        return JwtClaimsSet.builder()
+                .issuer(ISSUER)
+                .subject("42")
+                .issuedAt(now.minusSeconds(5))
+                .expiresAt(now.plusSeconds(60))
+                .claim("credential_version", 9);
     }
 
+    // Sign test claims independently so validation can be checked with different inputs.
     private String sign(JwtClaimsSet.Builder claims, byte[] key) {
-        var nimbusJwtEncoder = new NimbusJwtEncoder(new ImmutableSecret<>(new SecretKeySpec(key, "HmacSHA256")));
-        return nimbusJwtEncoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims.build()))
+        var nimbusJwtEncoder =
+                new NimbusJwtEncoder(new ImmutableSecret<>(new SecretKeySpec(key, "HmacSHA256")));
+        return nimbusJwtEncoder
+                .encode(
+                        JwtEncoderParameters.from(
+                                JwsHeader.with(MacAlgorithm.HS256).build(), claims.build()))
                 .getTokenValue();
     }
 }

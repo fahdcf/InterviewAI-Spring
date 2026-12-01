@@ -12,6 +12,7 @@ import jakarta.persistence.Table;
 
 import java.time.LocalDateTime;
 
+// A chapter belongs to one generated course.
 @Entity
 @Table(name = "chapters")
 public class Chapter {
@@ -20,10 +21,12 @@ public class Chapter {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
 
+    // The owner is reached through the course relationship.
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "course_id", nullable = false)
     private Course course;
 
+    // Chapter order is part of the generated content.
     @Column(name = "chapter_number")
     private Integer number;
 
@@ -36,11 +39,11 @@ public class Chapter {
     @Column(name = "status", length = 30, nullable = false)
     private String status;
 
+    // The first completion timestamp is used for monthly quest progress.
     @Column(name = "completed_at", columnDefinition = "datetime")
     private LocalDateTime completedAt;
 
-    protected Chapter() {
-    }
+    protected Chapter() {}
 
     public Chapter(Course course, Integer number, String name, String description) {
         this.course = course;
@@ -50,6 +53,11 @@ public class Chapter {
         this.status = "NOT_STARTED";
     }
 
-    public Integer getId() { return id; }
-    public Course getCourse() { return course; }
+    public Integer getId() {
+        return id;
+    }
+
+    public Course getCourse() {
+        return course;
+    }
 }

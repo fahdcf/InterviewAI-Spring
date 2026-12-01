@@ -19,6 +19,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
+// Shows account details and allows profile edits or deletion.
 public class ProfileController extends ScreenController {
 
     private AccountSummary accountSummary;
@@ -35,25 +36,36 @@ public class ProfileController extends ScreenController {
     @FXML private Label status;
     @FXML private Label statistics;
 
-    public ProfileController(AccountSummary accountSummary, ProfileApi profileApi,
-            DesktopNavigator desktopNavigator, Executor executor) {
+    public ProfileController(
+            AccountSummary accountSummary,
+            ProfileApi profileApi,
+            DesktopNavigator desktopNavigator,
+            Executor executor) {
         this.accountSummary = accountSummary;
         this.profileApi = profileApi;
         this.desktopNavigator = desktopNavigator;
         this.executor = executor;
     }
 
+    // Use the signed-in account for the form and fetch separate learning totals.
     @FXML
     private void initialize() {
         username.setText(accountSummary.getUsername());
         deleteButton.setVisible(!accountSummary.isAdministrator());
         deleteButton.setManaged(!accountSummary.isAdministrator());
-        run("Loading profile…", profileApi::progress, progressSummary -> {
-            statistics.setText(String.format("%,d XP · %d day streak · %d courses · %d completed chapters",
-                    progressSummary.totalXp(), progressSummary.streak(),
-                    progressSummary.totalCourses(), progressSummary.completedChapters()));
-            status.setText("");
-        });
+        run(
+                "Loading profile…",
+                profileApi::progress,
+                progressSummary -> {
+                    statistics.setText(
+                            String.format(
+                                    "%,d XP · %d day streak · %d courses · %d completed chapters",
+                                    progressSummary.totalXp(),
+                                    progressSummary.streak(),
+                                    progressSummary.totalCourses(),
+                                    progressSummary.completedChapters()));
+                    status.setText("");
+                });
     }
 
     @FXML
@@ -63,28 +75,39 @@ public class ProfileController extends ScreenController {
             status.setText("Enter a username.");
             return;
         }
-        run("Saving username…", () -> profileApi.rename(name), updatedAccountSummary -> {
-            accountSummary = updatedAccountSummary;
-            username.setText(accountSummary.getUsername());
-            status.setText("Username saved.");
-        });
+        run(
+                "Saving username…",
+                () -> profileApi.rename(name),
+                updatedAccountSummary -> {
+                    accountSummary = updatedAccountSummary;
+                    username.setText(accountSummary.getUsername());
+                    status.setText("Username saved.");
+                });
     }
 
+    // The form checks confirmation before sending the change.
     @FXML
     private void changePassword() {
         String oldValue = currentPassword.getText();
         String replacement = newPassword.getText();
-        if (oldValue.isBlank() || replacement.length() < 6 || !replacement.equals(confirmPassword.getText())) {
-            status.setText("Enter your current password and matching new passwords of at least six characters.");
+        if (oldValue.isBlank()
+                || replacement.length() < 6
+                || !replacement.equals(confirmPassword.getText())) {
+            status.setText(
+                    "Enter your current password and matching new passwords of at least six characters.");
             return;
         }
         clearPasswords();
-        run("Changing password…", () -> {
-            profileApi.changePassword(oldValue, replacement);
-            return null;
-        }, result -> desktopNavigator.showLogin("Password changed. Sign in again."));
+        run(
+                "Changing password…",
+                () -> {
+                    profileApi.changePassword(oldValue, replacement);
+                    return null;
+                },
+                result -> desktopNavigator.showLogin("Password changed. Sign in again."));
     }
 
+    // Account removal requires confirmation and the current password.
     @FXML
     private void delete() {
         String password = currentPassword.getText();
@@ -92,16 +115,23 @@ public class ProfileController extends ScreenController {
             status.setText("Enter your current password to confirm deletion.");
             return;
         }
-        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
-                "Permanently delete your account, courses, and progress?", ButtonType.CANCEL, ButtonType.OK);
+        Alert confirm =
+                new Alert(
+                        Alert.AlertType.CONFIRMATION,
+                        "Permanently delete your account, courses, and progress?",
+                        ButtonType.CANCEL,
+                        ButtonType.OK);
         if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) {
             return;
         }
         clearPasswords();
-        run("Deleting account…", () -> {
-            profileApi.delete(password);
-            return null;
-        }, result -> desktopNavigator.showLogin("Your account was deleted."));
+        run(
+                "Deleting account…",
+                () -> {
+                    profileApi.delete(password);
+                    return null;
+                },
+                result -> desktopNavigator.showLogin("Your account was deleted."));
     }
 
     @FXML
@@ -109,6 +139,7 @@ public class ProfileController extends ScreenController {
         desktopNavigator.showAccount(accountSummary);
     }
 
+    // Clear inputs after handling a password operation.
     private void clearPasswords() {
         currentPassword.clear();
         newPassword.clear();
@@ -118,23 +149,31 @@ public class ProfileController extends ScreenController {
     private <T> void run(String message, Callable<T> action, Consumer<T> success) {
         form.setDisable(true);
         status.setText(message);
-        Task<T> task = new Task<>() {
-            @Override
-            protected T call() throws Exception { return action.call(); }
-        };
-        task.setOnSucceeded(event -> {
-            form.setDisable(false);
-            success.accept(task.getValue());
-        });
-        task.setOnFailed(event -> {
-            form.setDisable(false);
-            if (task.getException() instanceof ApiException error && error.getStatus() == 401) {
-                desktopNavigator.showLogin("Sign in again to continue.");
-                return;
-            }
-            status.setText(task.getException() instanceof ApiException error
-                    ? error.getMessage() : "The backend could not save this change. Try again.");
-        });
+        Task<T> task =
+                new Task<>() {
+                    @Override
+                    protected T call() throws Exception {
+                        return action.call();
+                    }
+                };
+        task.setOnSucceeded(
+                event -> {
+                    form.setDisable(false);
+                    success.accept(task.getValue());
+                });
+        task.setOnFailed(
+                event -> {
+                    form.setDisable(false);
+                    if (task.getException() instanceof ApiException error
+                            && error.getStatus() == 401) {
+                        desktopNavigator.showLogin("Sign in again to continue.");
+                        return;
+                    }
+                    status.setText(
+                            task.getException() instanceof ApiException error
+                                    ? error.getMessage()
+                                    : "The backend could not save this change. Try again.");
+                });
         submit(task, executor);
     }
 }

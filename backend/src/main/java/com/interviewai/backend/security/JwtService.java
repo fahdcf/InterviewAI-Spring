@@ -21,6 +21,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 
+// Issues and validates the signed access tokens used by the desktop.
 @Service
 public class JwtService {
 
@@ -30,7 +31,9 @@ public class JwtService {
     private final String issuer;
     private final Duration lifetime;
 
-    public JwtService(@Value("${interviewai.jwt.secret}") String secret,
+    // Checks the signing configuration before accepting requests.
+    public JwtService(
+            @Value("${interviewai.jwt.secret}") String secret,
             @Value("${interviewai.jwt.issuer}") String issuer,
             @Value("${interviewai.jwt.expiration-minutes}") long expirationMinutes) {
         byte[] key;
@@ -43,43 +46,55 @@ public class JwtService {
             throw new IllegalStateException("JWT_SECRET must decode to at least 32 bytes.");
         }
         if (issuer.isBlank() || expirationMinutes < 1) {
-            throw new IllegalStateException("Set a JWT issuer and a positive expiration in minutes.");
+            throw new IllegalStateException(
+                    "Set a JWT issuer and a positive expiration in minutes.");
         }
         SecretKey signingKey = new SecretKeySpec(key, "HmacSHA256");
         this.jwtEncoder = new NimbusJwtEncoder(new ImmutableSecret<>(signingKey));
-        this.nimbusJwtDecoder = NimbusJwtDecoder.withSecretKey(signingKey).macAlgorithm(MacAlgorithm.HS256).build();
+        this.nimbusJwtDecoder =
+                NimbusJwtDecoder.withSecretKey(signingKey).macAlgorithm(MacAlgorithm.HS256).build();
         this.nimbusJwtDecoder.setJwtValidator(new JwtTimestampValidator(Duration.ZERO));
         this.issuer = issuer;
         this.lifetime = Duration.ofMinutes(expirationMinutes);
     }
 
+    // Includes the account ID and credential version as token claims.
     public Jwt issue(AccountPrincipal accountPrincipal) {
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
-        JwtClaimsSet claims = JwtClaimsSet.builder()
-                .issuer(issuer)
-                .subject(Integer.toString(accountPrincipal.getUserId()))
-                .issuedAt(now)
-                .expiresAt(now.plus(lifetime))
-                .claim(CREDENTIAL_VERSION, accountPrincipal.getCredentialVersion())
-                .build();
-        return jwtEncoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims));
+        JwtClaimsSet claims =
+                JwtClaimsSet.builder()
+                        .issuer(issuer)
+                        .subject(Integer.toString(accountPrincipal.getUserId()))
+                        .issuedAt(now)
+                        .expiresAt(now.plus(lifetime))
+                        .claim(CREDENTIAL_VERSION, accountPrincipal.getCredentialVersion())
+                        .build();
+        return jwtEncoder.encode(
+                JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims));
     }
 
+    // Verifies the token before extracting the claims needed by the authentication filter.
     public TokenClaims validate(String token) {
         Jwt jwt = nimbusJwtDecoder.decode(token);
         Instant issuedAt = jwt.getIssuedAt();
         Instant expiresAt = jwt.getExpiresAt();
         Instant now = Instant.now();
         Object version = jwt.getClaims().get(CREDENTIAL_VERSION);
-        if (!issuer.equals(jwt.getClaimAsString("iss")) || issuedAt == null || issuedAt.isAfter(now)
-                || expiresAt == null || !expiresAt.isAfter(now) || !expiresAt.isAfter(issuedAt)
+        if (!issuer.equals(jwt.getClaimAsString("iss"))
+                || issuedAt == null
+                || issuedAt.isAfter(now)
+                || expiresAt == null
+                || !expiresAt.isAfter(now)
+                || !expiresAt.isAfter(issuedAt)
                 || !(version instanceof Integer || version instanceof Long)) {
             throw new JwtException("Invalid access token claims.");
         }
         long credentialVersion = ((Number) version).longValue();
         String subject = jwt.getSubject();
         // V9 tokens cannot be reused after the revocation table is dropped.
-        if (subject == null || jwt.getClaims().containsKey("jti") || credentialVersion < 0
+        if (subject == null
+                || jwt.getClaims().containsKey("jti")
+                || credentialVersion < 0
                 || credentialVersion > Integer.MAX_VALUE) {
             throw new JwtException("Invalid access token claims.");
         }
@@ -94,6 +109,6 @@ public class JwtService {
         throw new JwtException("Invalid access token claims.");
     }
 
-    public record TokenClaims(int userId, int credentialVersion) {
-    }
+    // Only the account fields needed for the database check leave token validation.
+    public record TokenClaims(int userId, int credentialVersion) {}
 }

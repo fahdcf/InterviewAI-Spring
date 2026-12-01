@@ -1,3 +1,4 @@
+/* Set the shared palette used by the signed-in and authentication screens. */
 .dark-root {
     -fx-font-family: "Segoe UI";
     -fx-font-size: 14px;
@@ -9,6 +10,7 @@
     -fx-faint-focus-color: transparent;
 }
 
+/* Apply the tighter spacing used by sign-in and registration. */
 .auth-dark {
     -fx-padding: 16px 0 0 0;
 }
@@ -25,6 +27,7 @@
     -fx-text-fill: #94a3b8;
 }
 
+/* Use a high-contrast treatment for the main action on a screen. */
 .btn-primary-blue {
     -fx-background-color: linear-gradient(from 0% 0% to 100% 0%, #10b981 0%, #059669 100%);
     -fx-text-fill: #ffffff;
@@ -41,6 +44,7 @@
     -fx-background-color: linear-gradient(from 0% 0% to 100% 0%, #047857 0%, #065f46 100%);
 }
 
+/* Keep entered text and prompts readable on the dark background. */
 .input-dark {
     -fx-background-color: #1a1f2e;
     -fx-text-fill: #f1f5f9;
@@ -62,9 +66,11 @@
     -fx-cursor: hand;
 }
 
+/* Give chart titles and axes enough contrast against the plot area. */
 .progress-chart .chart-title {
     -fx-text-fill: #f1f5f9;
 }
+
 .combo-box .list-cell,
 .list-view .list-cell {
     -fx-text-fill: #cbd5e1;
@@ -116,6 +122,7 @@
     -fx-background-color: #38bdf8, #161d25;
 }
 
+/* Match the administration tabs to the rest of the dark theme. */
 .tab-pane .tab-header-background {
     -fx-background-color: #161d25;
 }

@@ -25,6 +25,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
+// Shows the selected course, chapter, and study summary.
 public class DashboardController extends ScreenController {
 
     private final AccountSummary accountSummary;
@@ -51,8 +52,13 @@ public class DashboardController extends ScreenController {
     private DashboardResponse dashboardResponse;
     private boolean rendering;
 
-    public DashboardController(AccountSummary accountSummary, AuthApi authApi, DashboardApi dashboardApi,
-            DesktopNavigator desktopNavigator, Executor executor, boolean onboardingWhenEmpty) {
+    public DashboardController(
+            AccountSummary accountSummary,
+            AuthApi authApi,
+            DashboardApi dashboardApi,
+            DesktopNavigator desktopNavigator,
+            Executor executor,
+            boolean onboardingWhenEmpty) {
         this.accountSummary = accountSummary;
         this.authApi = authApi;
         this.dashboardApi = dashboardApi;
@@ -61,30 +67,43 @@ public class DashboardController extends ScreenController {
         this.onboardingWhenEmpty = onboardingWhenEmpty;
     }
 
+    // Connect the course and chapter selectors before loading the first dashboard.
     @FXML
     private void initialize() {
         welcomeLabel.setText("Welcome, " + accountSummary.getUsername());
-        coursePicker.setConverter(new StringConverter<>() {
-            @Override
-            public String toString(CourseSummary courseSummary) {
-                return courseSummary == null ? "" : courseLabel(courseSummary);
-            }
+        coursePicker.setConverter(
+                new StringConverter<>() {
+                    @Override
+                    public String toString(CourseSummary courseSummary) {
+                        return courseSummary == null ? "" : courseLabel(courseSummary);
+                    }
 
-            @Override
-            public CourseSummary fromString(String label) {
-                throw new UnsupportedOperationException("Choose an existing course.");
-            }
-        });
-        chapterList.setCellFactory(list -> new ListCell<>() {
-            @Override
-            protected void updateItem(ChapterSummary chapterSummary, boolean empty) {
-                super.updateItem(chapterSummary, empty);
-                setText(empty || chapterSummary == null
-            ? null : chapterSummary.getNumber() + ". " + chapterSummary.getName());
-            }
-        });
-        chapterList.getSelectionModel().selectedItemProperty().addListener(
-                (observable, previousChapterSummary, chapterSummary) -> showChapter(chapterSummary));
+                    @Override
+                    public CourseSummary fromString(String label) {
+                        throw new UnsupportedOperationException("Choose an existing course.");
+                    }
+                });
+        chapterList.setCellFactory(
+                list ->
+                        new ListCell<>() {
+                            @Override
+                            protected void updateItem(
+                                    ChapterSummary chapterSummary, boolean empty) {
+                                super.updateItem(chapterSummary, empty);
+                                setText(
+                                        empty || chapterSummary == null
+                                                ? null
+                                                : chapterSummary.getNumber()
+                                                        + ". "
+                                                        + chapterSummary.getName());
+                            }
+                        });
+        chapterList
+                .getSelectionModel()
+                .selectedItemProperty()
+                .addListener(
+                        (observable, previousChapterSummary, chapterSummary) ->
+                                showChapter(chapterSummary));
         refresh();
     }
 
@@ -113,45 +132,66 @@ public class DashboardController extends ScreenController {
         desktopNavigator.showProfile(accountSummary);
     }
 
+    // Save the selected course before rendering its dashboard state.
     @FXML
     private void selectCourse() {
         CourseSummary courseSummary = coursePicker.getValue();
-        if (rendering || dashboardResponse == null || courseSummary == null
+        if (rendering
+                || dashboardResponse == null
+                || courseSummary == null
                 || Objects.equals(courseSummary.getId(), dashboardResponse.getActiveCourseId())) {
             return;
         }
-        run("Opening course…", () -> {
-            dashboardApi.saveLocation(courseSummary.getId(), null);
-            return dashboardApi.load();
-        }, this::render);
+        run(
+                "Opening course…",
+                () -> {
+                    dashboardApi.saveLocation(courseSummary.getId(), null);
+                    return dashboardApi.load();
+                },
+                this::render);
     }
 
     @FXML
     private void openLesson() {
         ChapterSummary chapterSummary = chapterList.getSelectionModel().getSelectedItem();
-        if (dashboardResponse == null || dashboardResponse.getActiveCourseId() == null || chapterSummary == null) {
+        if (dashboardResponse == null
+                || dashboardResponse.getActiveCourseId() == null
+                || chapterSummary == null) {
             return;
         }
         int courseId = dashboardResponse.getActiveCourseId();
-        run("Opening lesson…", () -> {
-            dashboardApi.saveLocation(courseId, chapterSummary.getId());
-            return null;
-        }, result -> desktopNavigator.showPractice(accountSummary, courseId, chapterSummary.getId(), false));
+        run(
+                "Opening lesson…",
+                () -> {
+                    dashboardApi.saveLocation(courseId, chapterSummary.getId());
+                    return null;
+                },
+                result ->
+                        desktopNavigator.showPractice(
+                                accountSummary, courseId, chapterSummary.getId(), false));
     }
 
+    // Open a review scoped to the selected chapter.
     @FXML
     private void reviewChapter() {
         ChapterSummary chapterSummary = chapterList.getSelectionModel().getSelectedItem();
-        if (dashboardResponse != null && dashboardResponse.getActiveCourseId() != null && chapterSummary != null) {
-            desktopNavigator.showPractice(accountSummary, dashboardResponse.getActiveCourseId(),
-            chapterSummary.getId(), true);
+        if (dashboardResponse != null
+                && dashboardResponse.getActiveCourseId() != null
+                && chapterSummary != null) {
+            desktopNavigator.showPractice(
+                    accountSummary,
+                    dashboardResponse.getActiveCourseId(),
+                    chapterSummary.getId(),
+                    true);
         }
     }
 
+    // Open review across the selected course.
     @FXML
     private void reviewCourse() {
         if (dashboardResponse != null && dashboardResponse.getActiveCourseId() != null) {
-            desktopNavigator.showPractice(accountSummary, dashboardResponse.getActiveCourseId(), null, true);
+            desktopNavigator.showPractice(
+                    accountSummary, dashboardResponse.getActiveCourseId(), null, true);
         }
     }
 
@@ -161,6 +201,7 @@ public class DashboardController extends ScreenController {
         desktopNavigator.showLogin("You signed out.");
     }
 
+    // Guard against selection handlers firing while controls are repopulated.
     private void render(DashboardResponse loadedDashboardResponse) {
         if (onboardingWhenEmpty && loadedDashboardResponse.getCourses().isEmpty()) {
             desktopNavigator.showOnboarding(accountSummary);
@@ -170,29 +211,40 @@ public class DashboardController extends ScreenController {
         rendering = true;
         coursePicker.getItems().setAll(loadedDashboardResponse.getCourses());
         for (CourseSummary courseSummary : loadedDashboardResponse.getCourses()) {
-            if (Objects.equals(courseSummary.getId(), loadedDashboardResponse.getActiveCourseId())) {
+            if (Objects.equals(
+                    courseSummary.getId(), loadedDashboardResponse.getActiveCourseId())) {
                 coursePicker.getSelectionModel().select(courseSummary);
                 break;
             }
         }
         chapterList.getItems().setAll(loadedDashboardResponse.getChapters());
         for (ChapterSummary chapterSummary : loadedDashboardResponse.getChapters()) {
-            if (Objects.equals(chapterSummary.getId(), loadedDashboardResponse.getActiveChapterId())) {
+            if (Objects.equals(
+                    chapterSummary.getId(), loadedDashboardResponse.getActiveChapterId())) {
                 chapterList.getSelectionModel().select(chapterSummary);
                 break;
             }
         }
         xpLabel.setText(String.format("%,d XP", loadedDashboardResponse.getTotalXp()));
         streakLabel.setText(loadedDashboardResponse.getStreak() + " day streak");
-        long completed = loadedDashboardResponse.getChapters().stream()
-                .filter(chapterSummary -> "COMPLETED".equals(chapterSummary.getStatus())).count();
-        courseProgress.setText(completed + " of " + loadedDashboardResponse.getChapters().size() + " chapters completed");
-        statusLabel.setText(loadedDashboardResponse.getCourses().isEmpty()
-                ? "Your courses will appear here after onboarding." : "");
+        long completed =
+                loadedDashboardResponse.getChapters().stream()
+                        .filter(chapterSummary -> "COMPLETED".equals(chapterSummary.getStatus()))
+                        .count();
+        courseProgress.setText(
+                completed
+                        + " of "
+                        + loadedDashboardResponse.getChapters().size()
+                        + " chapters completed");
+        statusLabel.setText(
+                loadedDashboardResponse.getCourses().isEmpty()
+                        ? "Your courses will appear here after onboarding."
+                        : "");
         showChapter(chapterList.getSelectionModel().getSelectedItem());
         rendering = false;
     }
 
+    // Uses the course pair to label the technical and soft-skills tracks.
     private String courseLabel(CourseSummary courseSummary) {
         if (dashboardResponse != null) {
             for (CoursePair coursePair : dashboardResponse.getPairs()) {
@@ -204,49 +256,66 @@ public class DashboardController extends ScreenController {
                 }
             }
         }
-        return courseSummary.getTitle() == null ? "Course " + courseSummary.getId() : courseSummary.getTitle();
+        return courseSummary.getTitle() == null
+                ? "Course " + courseSummary.getId()
+                : courseSummary.getTitle();
     }
 
+    // Update lesson details and the actions available for the selection.
     private void showChapter(ChapterSummary chapterSummary) {
         saveButton.setDisable(chapterSummary == null);
         reviewChapterButton.setDisable(chapterSummary == null);
-        reviewCourseButton.setDisable(dashboardResponse == null || dashboardResponse.getActiveCourseId() == null);
+        reviewCourseButton.setDisable(
+                dashboardResponse == null || dashboardResponse.getActiveCourseId() == null);
         if (chapterSummary == null) {
             chapterName.setText("Select a chapter");
             chapterDescription.setText("");
             return;
         }
         chapterName.setText(chapterSummary.getName());
-        String description = chapterSummary.getDescription() == null ? "" : chapterSummary.getDescription() + "\n\n";
-        chapterDescription.setText(description + chapterSummary.getAnsweredCount() + " of "
-                + chapterSummary.getQuestionCount() + " questions answered");
+        String description =
+                chapterSummary.getDescription() == null
+                        ? ""
+                        : chapterSummary.getDescription() + "\n\n";
+        chapterDescription.setText(
+                description
+                        + chapterSummary.getAnsweredCount()
+                        + " of "
+                        + chapterSummary.getQuestionCount()
+                        + " questions answered");
     }
 
     private <T> void run(String message, Callable<T> action, Consumer<T> onSuccess) {
         dashboardPane.setDisable(true);
         statusLabel.setText(message);
-        Task<T> task = new Task<>() {
-            @Override
-            protected T call() throws Exception {
-                return action.call();
-            }
-        };
-        task.setOnSucceeded(event -> {
-            dashboardPane.setDisable(false);
-            onSuccess.accept(task.getValue());
-        });
-        task.setOnFailed(event -> {
-            dashboardPane.setDisable(false);
-            if (task.getException() instanceof ApiException error && error.getStatus() == 401) {
-                desktopNavigator.showLogin("Sign in again to continue.");
-                return;
-            }
-            if (dashboardResponse != null) {
-                render(dashboardResponse);
-            }
-            statusLabel.setText(task.getException() instanceof ApiException error
-                    ? error.getMessage() : "Could not reach the backend. Try again.");
-        });
+        Task<T> task =
+                new Task<>() {
+                    @Override
+                    protected T call() throws Exception {
+                        return action.call();
+                    }
+                };
+        task.setOnSucceeded(
+                event -> {
+                    dashboardPane.setDisable(false);
+                    onSuccess.accept(task.getValue());
+                });
+        task.setOnFailed(
+                event -> {
+                    dashboardPane.setDisable(false);
+                    if (task.getException() instanceof ApiException error
+                            && error.getStatus() == 401) {
+                        desktopNavigator.showLogin("Sign in again to continue.");
+                        return;
+                    }
+                    if (dashboardResponse != null) {
+                        render(dashboardResponse);
+                    }
+                    statusLabel.setText(
+                            task.getException() instanceof ApiException error
+                                    ? error.getMessage()
+                                    : "Could not reach the backend. Try again.");
+                });
         submit(task, executor);
     }
 }

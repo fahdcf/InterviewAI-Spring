@@ -40,14 +40,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Locale;
 
+// Handles staff searches, account changes, course management, and analytics.
 @Service
 public class AdminService {
 
     private static final int PAGE_SIZE = 20;
-    private static final DateTimeFormatter DATE_TIME = new DateTimeFormatterBuilder()
-            .appendPattern("uuuu-MM-dd HH:mm:ss")
-            .appendFraction(ChronoField.NANO_OF_SECOND, 0, 9, true)
-            .toFormatter();
+    private static final DateTimeFormatter DATE_TIME =
+            new DateTimeFormatterBuilder()
+                    .appendPattern("uuuu-MM-dd HH:mm:ss")
+                    .appendFraction(ChronoField.NANO_OF_SECOND, 0, 9, true)
+                    .toFormatter();
 
     private final AccountRepository accountRepository;
     private final RoleRepository roleRepository;
@@ -62,11 +64,19 @@ public class AdminService {
     private final AccountAuthorization accountAuthorization;
     private final Clock clock;
 
-    public AdminService(AccountRepository accountRepository, RoleRepository roleRepository,
-            CourseRepository courseRepository, ChapterRepository chapterRepository,
-            QuestionRepository questionRepository, ProgressRepository progressRepository,
-            PracticeRepository practiceRepository, GoalRepository goalRepository, FeedbackRepository feedbackRepository,
-            OnboardingRepository onboardingRepository, AccountAuthorization accountAuthorization, Clock clock) {
+    public AdminService(
+            AccountRepository accountRepository,
+            RoleRepository roleRepository,
+            CourseRepository courseRepository,
+            ChapterRepository chapterRepository,
+            QuestionRepository questionRepository,
+            ProgressRepository progressRepository,
+            PracticeRepository practiceRepository,
+            GoalRepository goalRepository,
+            FeedbackRepository feedbackRepository,
+            OnboardingRepository onboardingRepository,
+            AccountAuthorization accountAuthorization,
+            Clock clock) {
         this.accountRepository = accountRepository;
         this.roleRepository = roleRepository;
         this.courseRepository = courseRepository;
@@ -81,31 +91,45 @@ public class AdminService {
         this.clock = clock;
     }
 
+    // Load a page of users, then fetch the roles for that page in one query.
     @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_users')")
     public AdminPage<AdminUser> users(String search, String status, String role, int page) {
         validatePage(page);
         validateStatus(status, "ACTIVE", "SUSPENDED");
         Page<AccountRepository.UserSummary> result =
-                accountRepository.findAdminUsers(searchPattern(search), status, role, PageRequest.of(page, PAGE_SIZE));
+                accountRepository.findAdminUsers(
+                        searchPattern(search), status, role, PageRequest.of(page, PAGE_SIZE));
         if (result.isEmpty()) {
             return new AdminPage<>(List.of(), page, (int) result.getTotalElements());
         }
-        List<Integer> ids = result.getContent().stream().map(AccountRepository.UserSummary::getId).toList();
+        List<Integer> ids =
+                result.getContent().stream().map(AccountRepository.UserSummary::getId).toList();
         Map<Integer, List<String>> rolesByUser = new LinkedHashMap<>();
         for (AccountRepository.UserRole userRole : accountRepository.findRolesForUsers(ids)) {
-            rolesByUser.computeIfAbsent(userRole.getUserId(), id -> new ArrayList<>()).add(userRole.getRole());
+            rolesByUser
+                    .computeIfAbsent(userRole.getUserId(), id -> new ArrayList<>())
+                    .add(userRole.getRole());
         }
-        List<AdminUser> adminUsers = result.getContent().stream()
-                .map(row -> toAdminUser(row, rolesByUser.getOrDefault(row.getId(), List.of())))
-                .toList();
+        List<AdminUser> adminUsers =
+                result.getContent().stream()
+                        .map(
+                                row ->
+                                        toAdminUser(
+                                                row,
+                                                rolesByUser.getOrDefault(row.getId(), List.of())))
+                        .toList();
         return new AdminPage<>(adminUsers, page, (int) result.getTotalElements());
     }
 
     @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_users')")
     public AdminUser user(int id) {
-        return accountRepository.findAdminUser(id)
+        return accountRepository
+                .findAdminUser(id)
                 .map(summary -> toAdminUser(summary, accountRepository.findRoles(id)))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User unavailable."));
+                .orElseThrow(
+                        () ->
+                                new ResponseStatusException(
+                                        HttpStatus.NOT_FOUND, "User unavailable."));
     }
 
     @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_users')")
@@ -117,12 +141,20 @@ public class AdminService {
     @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_users')")
     public void editUser(int id, String email, String role, Boolean active) {
         UserAccount account = lockUser(id);
+        // Authorize the edit against the target's roles while holding the account lock.
         List<String> currentRoles = accountRepository.findRoles(id);
-        accountAuthorization.checkUserManagement(id, currentRoles, role, Boolean.FALSE.equals(active));
+        accountAuthorization.checkUserManagement(
+                id, currentRoles, role, Boolean.FALSE.equals(active));
         if (role != null && !currentRoles.equals(List.of(role))) {
-            Role requestedRole = roleRepository.findByName(role)
-                    .filter(candidate -> candidate.getName().equals(role))
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot assign this role."));
+            Role requestedRole =
+                    roleRepository
+                            .findByName(role)
+                            .filter(candidate -> candidate.getName().equals(role))
+                            .orElseThrow(
+                                    () ->
+                                            new ResponseStatusException(
+                                                    HttpStatus.FORBIDDEN,
+                                                    "You cannot assign this role."));
             account.assignRole(requestedRole);
         }
         if (email != null) {
@@ -133,6 +165,7 @@ public class AdminService {
         }
     }
 
+    // A full reset clears learning progress as well as the XP totals.
     @Transactional
     @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_users')")
     public void reset(int id, boolean allProgress) {
@@ -153,22 +186,35 @@ public class AdminService {
         validatePage(page);
         validateStatus(status, "ACTIVE", "ARCHIVED", "COMPLETED");
         Page<CourseRepository.CourseDetails> result =
-                courseRepository.findAdminCourses(searchPattern(search), status, PageRequest.of(page, PAGE_SIZE));
-        return new AdminPage<>(result.stream().map(AdminService::toAdminCourse).toList(),
-                page, (int) result.getTotalElements());
+                courseRepository.findAdminCourses(
+                        searchPattern(search), status, PageRequest.of(page, PAGE_SIZE));
+        return new AdminPage<>(
+                result.stream().map(AdminService::toAdminCourse).toList(),
+                page,
+                (int) result.getTotalElements());
     }
 
     @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_courses')")
     public AdminCourse course(int id) {
-        return courseRepository.findAdminCourse(id).map(AdminService::toAdminCourse)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Course unavailable."));
+        return courseRepository
+                .findAdminCourse(id)
+                .map(AdminService::toAdminCourse)
+                .orElseThrow(
+                        () ->
+                                new ResponseStatusException(
+                                        HttpStatus.NOT_FOUND, "Course unavailable."));
     }
 
     private Course requireCourse(int id) {
-        return courseRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Course unavailable."));
+        return courseRepository
+                .findById(id)
+                .orElseThrow(
+                        () ->
+                                new ResponseStatusException(
+                                        HttpStatus.NOT_FOUND, "Course unavailable."));
     }
 
+    // Course changes lock the owning account to coordinate with candidate writes.
     @Transactional
     @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('manage_courses')")
     public void changeCourse(int id, String status) {
@@ -190,6 +236,7 @@ public class AdminService {
         courseRepository.deleteCourse(id);
     }
 
+    // Reporting periods start at local midnight before conversion to UTC.
     @Transactional(readOnly = true)
     @PreAuthorize("hasRole('SUPER_ADMIN') or hasAuthority('view_analytics')")
     public AdminOverview overview() {
@@ -197,31 +244,57 @@ public class AdminService {
         LocalDateTime daily = utcStart(today);
         LocalDateTime weekly = utcStart(today.minusDays(6));
         LocalDateTime monthly = utcStart(today.withDayOfMonth(1));
-        return new AdminOverview((int) accountRepository.count(), accountRepository.countByActiveTrue(),
+        return new AdminOverview(
+                (int) accountRepository.count(),
+                accountRepository.countByActiveTrue(),
                 accountRepository.countByCreatedAtGreaterThanEqual(daily),
                 accountRepository.countByCreatedAtGreaterThanEqual(weekly),
-                accountRepository.countByCreatedAtGreaterThanEqual(monthly), (int) courseRepository.count(),
+                accountRepository.countByCreatedAtGreaterThanEqual(monthly),
+                (int) courseRepository.count(),
                 courseRepository.countByStatus("COMPLETED"),
-                chapterRepository.countByStatus("COMPLETED"), (int) questionRepository.count(),
-                questionRepository.countByStatusIn(List.of("COMPLETED", "INCORRECT")), progressRepository.averageXp(),
-                categories(onboardingRepository.countInterviewTypes()), categories(onboardingRepository.countLanguages()),
+                chapterRepository.countByStatus("COMPLETED"),
+                (int) questionRepository.count(),
+                questionRepository.countByStatusIn(List.of("COMPLETED", "INCORRECT")),
+                progressRepository.averageXp(),
+                categories(onboardingRepository.countInterviewTypes()),
+                categories(onboardingRepository.countLanguages()),
                 dailyCounts(accountRepository.countNewAccounts(weekly)),
-               dailyCounts(progressRepository.countDailyUsage(weekly)));
+                dailyCounts(progressRepository.countDailyUsage(weekly)));
     }
 
+    // The target row stays locked while an administrative write is authorized.
     private UserAccount lockUser(int id) {
-        return accountRepository.lockById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User unavailable."));
+        return accountRepository
+                .lockById(id)
+                .orElseThrow(
+                        () ->
+                                new ResponseStatusException(
+                                        HttpStatus.NOT_FOUND, "User unavailable."));
     }
 
     private static AdminUser toAdminUser(AccountRepository.UserSummary row, List<String> roles) {
-        return new AdminUser(row.getId(), row.getUsername(), row.getEmail(), Boolean.TRUE.equals(row.getActive()),
-                row.getXp(), row.getCourseCount(), formatDateTime(row.getCreatedAt()), roles);
+        return new AdminUser(
+                row.getId(),
+                row.getUsername(),
+                row.getEmail(),
+                Boolean.TRUE.equals(row.getActive()),
+                row.getXp(),
+                row.getCourseCount(),
+                formatDateTime(row.getCreatedAt()),
+                roles);
     }
 
     private static AdminCourse toAdminCourse(CourseRepository.CourseDetails row) {
-        return new AdminCourse(row.getId(), row.getUserId(), row.getOwner(), row.getTitle(), row.getStatus(),
-                row.getChapterCount(), row.getCompleted(), row.getQuestionCount(), formatDateTime(row.getCreatedAt()));
+        return new AdminCourse(
+                row.getId(),
+                row.getUserId(),
+                row.getOwner(),
+                row.getTitle(),
+                row.getStatus(),
+                row.getChapterCount(),
+                row.getCompleted(),
+                row.getQuestionCount(),
+                formatDateTime(row.getCreatedAt()));
     }
 
     private static String formatDateTime(LocalDateTime value) {
@@ -256,11 +329,13 @@ public class AdminService {
         }
     }
 
+    // Builds the case-insensitive pattern used by the database search.
     private String searchPattern(String search) {
         return "%" + search.strip().toLowerCase(Locale.ROOT) + "%";
     }
 
     private LocalDateTime utcStart(LocalDate date) {
-        return LocalDateTime.ofInstant(date.atStartOfDay(clock.getZone()).toInstant(), ZoneOffset.UTC);
+        return LocalDateTime.ofInstant(
+                date.atStartOfDay(clock.getZone()).toInstant(), ZoneOffset.UTC);
     }
 }

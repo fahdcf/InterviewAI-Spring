@@ -32,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+// Checks configured providers with synthetic interview and CV data.
 @EnabledIfSystemProperty(named = "interviewai.provider.acceptance", matches = "true")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -41,17 +42,28 @@ class ProviderAcceptanceTest {
     @Autowired private CourseGenerator courseGenerator;
     @Autowired private OpenRouterGradingClient openRouterGradingClient;
     @Autowired private CvTextExtractor cvTextExtractor;
-    @Value("${interviewai.gemini.url}") private URI geminiUrl;
-    @Value("${interviewai.openrouter.model}") private String gradingModel;
 
+    @Value("${interviewai.gemini.url}")
+    private URI geminiUrl;
+
+    @Value("${interviewai.openrouter.model}")
+    private String gradingModel;
+
+    // Exercise both tracks using a CV extracted by the backend.
     @Test
     @Timeout(value = 20, unit = TimeUnit.MINUTES)
     void geminiGeneratesBothCoursesFromSyntheticCvText() throws Exception {
         String resume = "Synthetic candidate: Java programmer with experience in REST and SQL.";
         String cvText = cvTextExtractor.extract(syntheticPdf(resume));
         assertEquals(resume, cvText);
-        CourseInput courseInput = new CourseInput("JOB", "ENGLISH", "LATER", "Junior Java developer",
-                "Practice explaining work on a small Spring Boot application.", cvText);
+        CourseInput courseInput =
+                new CourseInput(
+                        "JOB",
+                        "ENGLISH",
+                        "LATER",
+                        "Junior Java developer",
+                        "Practice explaining work on a small Spring Boot application.",
+                        cvText);
         Instant start = Instant.now();
         String path = geminiUrl.getPath();
         System.out.println("Gemini endpoint path: " + path);
@@ -59,10 +71,13 @@ class ProviderAcceptanceTest {
         GeneratedCourse softSkills = courseGenerator.generate(courseInput, false, step -> {});
         assertCompleteCourse(technical);
         assertCompleteCourse(softSkills);
-        System.out.println("Gemini accepted both courses after " + Duration.between(start, Instant.now()).toSeconds()
-                + " seconds.");
+        System.out.println(
+                "Gemini accepted both courses after "
+                        + Duration.between(start, Instant.now()).toSeconds()
+                        + " seconds.");
     }
 
+    // Check that live grading and explanation responses can be parsed.
     @Test
     @Timeout(value = 2, unit = TimeUnit.MINUTES)
     void openRouterGradesAndExplainsSyntheticAnswers() throws Exception {
@@ -75,16 +90,20 @@ class ProviderAcceptanceTest {
         assertTrue(answerGrade.score() >= 0 && answerGrade.score() <= 100);
         assertFalse(answerGrade.explanation().isBlank());
         assertFalse(openRouterGradingClient.explain(question, expectedAnswer, answer).isBlank());
-        System.out.println("OpenRouter returned a score and explanation after "
-                + Duration.between(start, Instant.now()).toSeconds() + " seconds.");
+        System.out.println(
+                "OpenRouter returned a score and explanation after "
+                        + Duration.between(start, Instant.now()).toSeconds()
+                        + " seconds.");
     }
 
+    // Validate the expected course shape before calling a provider response acceptable.
     private void assertCompleteCourse(GeneratedCourse course) {
         assertFalse(course.getTitle().isBlank());
         assertEquals(12, course.getChapters().size());
         course.getChapters().forEach(chapter -> assertEquals(40, chapter.getQuestions().size()));
     }
 
+    // Build a small CV in memory so the test uses no candidate documents.
     private MockMultipartFile syntheticPdf(String text) throws IOException {
         ByteArrayOutputStream data = new ByteArrayOutputStream();
         try (PDDocument document = new PDDocument()) {
@@ -99,6 +118,7 @@ class ProviderAcceptanceTest {
             }
             document.save(data);
         }
-        return new MockMultipartFile("cv", "synthetic-cv.pdf", "application/pdf", data.toByteArray());
+        return new MockMultipartFile(
+                "cv", "synthetic-cv.pdf", "application/pdf", data.toByteArray());
     }
 }

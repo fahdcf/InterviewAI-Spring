@@ -5,8 +5,10 @@ package com.interviewai.backend.integration.ai;
  * Used in the first stage of multi-stage course generation.
  */
 public class ChapterOutline {
+    // The generator uses chapter order when requesting batches of questions.
     private int chapterNumber;
     private String name;
+    // The description gives the question generator context for this chapter.
     private String description;
 
     public ChapterOutline() {}
@@ -41,12 +43,18 @@ public class ChapterOutline {
         this.description = description;
     }
 
+    // Includes outline details when an instance is inspected as text.
     @Override
     public String toString() {
-        return "ChapterOutline{" +
-                "chapterNumber=" + chapterNumber +
-                ", name='" + name + '\'' +
-                ", description='" + description + '\'' +
-                '}';
+        return "ChapterOutline{"
+                + "chapterNumber="
+                + chapterNumber
+                + ", name='"
+                + name
+                + '\''
+                + ", description='"
+                + description
+                + '\''
+                + '}';
     }
 }

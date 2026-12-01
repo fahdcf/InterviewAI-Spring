@@ -16,8 +16,11 @@
             fx:controller="com.interviewai.desktop.feature.onboarding.OnboardingController"
             stylesheets="@../css/connection.css">
     <VBox fx:id="form" spacing="10" styleClass="dark-root">
-        <padding><Insets top="20" right="28" bottom="20" left="28"/></padding>
+        <padding>
+            <Insets top="20" right="28" bottom="20" left="28"/>
+        </padding>
         <Label text="Interview preferences" styleClass="title-dark"/>
+        <!-- These options are the inputs used to configure the generated courses. -->
         <Label text="Interview type" styleClass="subtitle-dark" labelFor="${interviewType}"/>
         <ComboBox fx:id="interviewType" maxWidth="Infinity"/>
         <Label text="Language" styleClass="subtitle-dark" labelFor="${language}"/>
@@ -25,18 +28,22 @@
         <Label text="Timeline" styleClass="subtitle-dark" labelFor="${timeline}"/>
         <ComboBox fx:id="timeline" maxWidth="Infinity"/>
         <Label text="Interview context" styleClass="subtitle-dark" labelFor="${context}"/>
+        <!-- The candidate supplies the role, company, or other interview context. -->
         <TextField fx:id="context" promptText="Role, company, or programme" styleClass="input-dark"/>
         <Label text="Additional details (optional)" styleClass="subtitle-dark" labelFor="${description}"/>
         <TextArea fx:id="description" prefRowCount="3" wrapText="true"/>
         <Label text="CV (optional, up to 5 MB)" styleClass="subtitle-dark"/>
         <HBox spacing="10" alignment="CENTER_LEFT">
+            <!-- A file can be selected before the preferences are saved. -->
             <Button text="Choose CV" onAction="#chooseCv"/>
             <Label fx:id="cvStatus" styleClass="subtitle-dark" wrapText="true"/>
         </HBox>
+        <!-- Deleting existing CV text is an explicit choice. -->
         <CheckBox fx:id="removeCv" text="Remove saved CV" styleClass="subtitle-dark"/>
         <Label text="Saved CV text can be sent to the course generation provider." styleClass="subtitle-dark"
                wrapText="true"/>
         <HBox spacing="10">
+            <!-- Allow saving settings separately from starting generation. -->
             <Button text="Save preferences" onAction="#save" styleClass="btn-primary-blue" defaultButton="true"/>
             <Button text="Generate courses" onAction="#generate" styleClass="btn-primary-blue"/>
             <Button text="Back to dashboard" onAction="#back" styleClass="button-link"/>

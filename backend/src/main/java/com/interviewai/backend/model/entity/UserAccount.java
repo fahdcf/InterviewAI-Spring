@@ -18,6 +18,7 @@ import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.Set;
 
+// The persistent account record used by both candidates and administrators.
 @Entity
 @Table(name = "users")
 public class UserAccount {
@@ -32,15 +33,23 @@ public class UserAccount {
     @Column(name = "email", length = 255, unique = true)
     private String email;
 
+    // Only a password hash is stored in the account row.
     @Column(name = "password_hash", length = 255)
     private String passwordHash;
 
+    // The older column is kept in sync when the assigned role changes.
     @Column(name = "role", length = 20)
     private String legacyRole;
 
-    @Column(name = "created_at", columnDefinition = "timestamp", insertable = false, updatable = false, nullable = false)
+    @Column(
+            name = "created_at",
+            columnDefinition = "timestamp",
+            insertable = false,
+            updatable = false,
+            nullable = false)
     private LocalDateTime createdAt;
 
+    // These navigation fields let the dashboard reopen the last available lesson.
     @Column(name = "last_course_id")
     private Integer lastCourseId;
 
@@ -67,16 +76,19 @@ public class UserAccount {
     @Column(name = "daily_quest_claims_count")
     private Integer dailyQuestClaimsCount;
 
+    // Sensitive account changes advance the version checked on each bearer token.
     @Column(name = "session_version", nullable = false)
     private int credentialVersion;
 
+    // Effective authorities are read through the user-to-role join table.
     @ManyToMany(fetch = FetchType.LAZY)
-    @JoinTable(name = "user_roles", joinColumns = @JoinColumn(name = "user_id"),
+    @JoinTable(
+            name = "user_roles",
+            joinColumns = @JoinColumn(name = "user_id"),
             inverseJoinColumns = @JoinColumn(name = "role_id"))
     private Set<Role> roles = new HashSet<>();
 
-    protected UserAccount() {
-    }
+    protected UserAccount() {}
 
     public UserAccount(String username, String email, String passwordHash) {
         this.username = username;
@@ -88,14 +100,35 @@ public class UserAccount {
         this.dailyQuestClaimsCount = 0;
     }
 
-    public Integer getId() { return id; }
-    public String getUsername() { return username; }
-    public String getEmail() { return email; }
-    public String getPasswordHash() { return passwordHash; }
-    public Integer getLastCourseId() { return lastCourseId; }
-    public Integer getLastChapterId() { return lastChapterId; }
-    public int getCredentialVersion() { return credentialVersion; }
+    public Integer getId() {
+        return id;
+    }
 
+    public String getUsername() {
+        return username;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public String getPasswordHash() {
+        return passwordHash;
+    }
+
+    public Integer getLastCourseId() {
+        return lastCourseId;
+    }
+
+    public Integer getLastChapterId() {
+        return lastChapterId;
+    }
+
+    public int getCredentialVersion() {
+        return credentialVersion;
+    }
+
+    // An admin role edit replaces the account's existing role set.
     public void assignRole(Role role) {
         roles.clear();
         roles.add(role);
@@ -120,13 +153,19 @@ public class UserAccount {
         return Boolean.TRUE.equals(active);
     }
 
-    public LocalDate getLastMonthlyQuestClaim() { return lastMonthlyQuestClaim; }
-    public LocalDateTime getDailyQuestLastReset() { return dailyQuestLastReset; }
+    public LocalDate getLastMonthlyQuestClaim() {
+        return lastMonthlyQuestClaim;
+    }
+
+    public LocalDateTime getDailyQuestLastReset() {
+        return dailyQuestLastReset;
+    }
 
     public void rename(String username) {
         this.username = username;
     }
 
+    // A password change also invalidates previously issued access tokens.
     public void changePassword(String passwordHash) {
         this.passwordHash = passwordHash;
         credentialVersion++;
@@ -137,6 +176,7 @@ public class UserAccount {
         lastChapterId = chapterId;
     }
 
+    // A new daily cycle starts from the recorded claim time.
     public void resetDailyQuest(LocalDate today, LocalDateTime now) {
         dailyQuestLastReset = now;
         lastDailyQuestClaim = today;

@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.UUID;
 
+// Exposes progress summaries, goals, rankings, and quests.
 @RestController
 @RequestMapping("/api/v1")
 public class ProgressController {
@@ -43,6 +44,7 @@ public class ProgressController {
         return progressService.summary(accountPrincipal.getUserId());
     }
 
+    // The ranking is shared by authenticated accounts.
     @GetMapping("/leaderboard")
     public List<LeaderboardEntry> leaderboard() {
         return progressService.leaderboard();
@@ -53,23 +55,29 @@ public class ProgressController {
         return progressService.goals(accountPrincipal.getUserId());
     }
 
+    // Goal creation validates the requested metric and target.
     @PostMapping("/goals")
     @ResponseStatus(HttpStatus.CREATED)
-    public void addGoal(@AuthenticationPrincipal AccountPrincipal accountPrincipal,
+    public void addGoal(
+            @AuthenticationPrincipal AccountPrincipal accountPrincipal,
             @Valid @RequestBody GoalRequest goalRequest) {
         progressService.addGoal(accountPrincipal.getUserId(), goalRequest);
     }
 
+    // Only the signed-in account's active goal can be edited.
     @PatchMapping("/goals/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void updateGoal(@AuthenticationPrincipal AccountPrincipal accountPrincipal, @PathVariable int id,
+    public void updateGoal(
+            @AuthenticationPrincipal AccountPrincipal accountPrincipal,
+            @PathVariable int id,
             @Valid @RequestBody GoalRequest goalRequest) {
         progressService.updateGoal(accountPrincipal.getUserId(), id, goalRequest);
     }
 
     @DeleteMapping("/goals/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void removeGoal(@AuthenticationPrincipal AccountPrincipal accountPrincipal, @PathVariable int id) {
+    public void removeGoal(
+            @AuthenticationPrincipal AccountPrincipal accountPrincipal, @PathVariable int id) {
         progressService.removeGoal(accountPrincipal.getUserId(), id);
     }
 
@@ -78,12 +86,15 @@ public class ProgressController {
         return questService.list(accountPrincipal.getUserId());
     }
 
+    // The request ID lets the candidate retry a claim without receiving XP twice.
     @PostMapping("/quests/{type}/claims")
-    public QuestClaim claim(@AuthenticationPrincipal AccountPrincipal accountPrincipal, @PathVariable String type,
+    public QuestClaim claim(
+            @AuthenticationPrincipal AccountPrincipal accountPrincipal,
+            @PathVariable String type,
             @Valid @RequestBody QuestClaimRequest questClaimRequest) {
-        return questService.claim(accountPrincipal.getUserId(), type, questClaimRequest.requestId().toString());
+        return questService.claim(
+                accountPrincipal.getUserId(), type, questClaimRequest.requestId().toString());
     }
 
-    public record QuestClaimRequest(@NotNull UUID requestId) {
-    }
+    public record QuestClaimRequest(@NotNull UUID requestId) {}
 }

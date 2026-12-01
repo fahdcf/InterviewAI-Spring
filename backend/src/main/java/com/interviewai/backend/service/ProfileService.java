@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+// Applies authenticated changes to the candidate's account.
 @Service
 public class ProfileService {
 
@@ -23,10 +24,13 @@ public class ProfileService {
     private final FeedbackRepository feedbackRepository;
     private final CourseRepository courseRepository;
 
-    public ProfileService(AccountRepository accountRepository, AccountService accountService,
+    public ProfileService(
+            AccountRepository accountRepository,
+            AccountService accountService,
             AccountPasswordEncoder accountPasswordEncoder,
-            ProgressRepository progressRepository, FeedbackRepository feedbackRepository,
-                   CourseRepository courseRepository) {
+            ProgressRepository progressRepository,
+            FeedbackRepository feedbackRepository,
+            CourseRepository courseRepository) {
         this.accountRepository = accountRepository;
         this.accountService = accountService;
         this.accountPasswordEncoder = accountPasswordEncoder;
@@ -35,6 +39,7 @@ public class ProfileService {
         this.courseRepository = courseRepository;
     }
 
+    // Build the response from the same locked account used for the update.
     @Transactional
     @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public AccountResponse rename(int userId, String username) {
@@ -43,6 +48,7 @@ public class ProfileService {
         return accountService.responseFor(account);
     }
 
+    // Changing the hash also invalidates tokens issued before the change.
     @Transactional
     @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public void changePassword(int userId, String oldPassword, String newPassword) {
@@ -53,12 +59,14 @@ public class ProfileService {
         account.changePassword(accountPasswordEncoder.encode(newPassword));
     }
 
+    // Clear dependent learning data before deleting the account.
     @Transactional
     @PreAuthorize("isAuthenticated() and @accountAuthorization.isSelf(principal, #userId)")
     public void deleteAccount(int userId, String password) {
         UserAccount account = verifyPassword(userId, password);
         if (accountService.responseFor(account).isAdministrator()) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Administrator account deletion is unavailable.");
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN, "Administrator account deletion is unavailable.");
         }
         progressRepository.deleteForUser(userId);
         feedbackRepository.deleteByUserOrOwnedCourse(userId);
@@ -66,10 +74,12 @@ public class ProfileService {
         accountRepository.deleteById(userId);
     }
 
+    // Checks the credentials while holding the account lock used by the write.
     private UserAccount verifyPassword(int userId, String password) {
         UserAccount account = accountService.lockActiveAccount(userId);
         if (!accountPasswordEncoder.matches(password, account.getPasswordHash())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The current password is incorrect.");
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "The current password is incorrect.");
         }
         return account;
     }

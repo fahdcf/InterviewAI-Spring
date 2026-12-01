@@ -18,6 +18,7 @@ import com.interviewai.backend.repository.QuestionRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+// Persists the complete course pair in one transaction.
 @Service
 public class SaveGeneratedCourses {
 
@@ -29,10 +30,14 @@ public class SaveGeneratedCourses {
     private final CourseJobRepository courseJobRepository;
     private final AccountService accountService;
 
-    public SaveGeneratedCourses(CourseRepository courseRepository, ChapterRepository chapterRepository,
+    public SaveGeneratedCourses(
+            CourseRepository courseRepository,
+            ChapterRepository chapterRepository,
             QuestionRepository questionRepository,
-            ChoiceRepository choiceRepository, InterviewPrepRepository interviewPrepRepository,
-            CourseJobRepository courseJobRepository, AccountService accountService) {
+            ChoiceRepository choiceRepository,
+            InterviewPrepRepository interviewPrepRepository,
+            CourseJobRepository courseJobRepository,
+            AccountService accountService) {
         this.courseRepository = courseRepository;
         this.chapterRepository = chapterRepository;
         this.questionRepository = questionRepository;
@@ -42,25 +47,43 @@ public class SaveGeneratedCourses {
         this.accountService = accountService;
     }
 
+    // The account lock coordinates finalization with other writes for the candidate.
     @Transactional
-    public void save(long jobId, int userId, GeneratedCourse technical, GeneratedCourse softSkills) {
+    public void save(
+            long jobId, int userId, GeneratedCourse technical, GeneratedCourse softSkills) {
         UserAccount account = accountService.lockActiveAccount(userId);
         int technicalId = insert(userId, technical);
         int softSkillsId = insert(userId, softSkills);
         interviewPrepRepository.save(new InterviewPrep(userId, technicalId, softSkillsId));
+        // Open the technical course by default after successful generation.
         account.saveLocation(technicalId, null);
+
+        // Roll back the course pair if the job is no longer running.
         if (courseJobRepository.succeed(jobId, technicalId, softSkillsId) != 1) {
             throw new IllegalStateException("The generation job is no longer running.");
         }
     }
 
+    // Save the course before its chapters, questions, and choices.
     private int insert(int userId, GeneratedCourse generated) {
         Course course = courseRepository.save(new Course(userId, generated.getTitle(), "ACTIVE"));
         for (GeneratedChapter part : generated.getChapters()) {
-            Chapter chapter = chapterRepository.save(new Chapter(course, part.getNumber(), part.getName(), part.getDescription()));
+            Chapter chapter =
+                    chapterRepository.save(
+                            new Chapter(
+                                    course,
+                                    part.getNumber(),
+                                    part.getName(),
+                                    part.getDescription()));
             for (GeneratedQuestion item : part.getQuestions()) {
-                Question question = questionRepository.save(new Question(chapter, item.getText(), item.getType(),
-                        item.getAnswer(), item.getExplanation()));
+                Question question =
+                        questionRepository.save(
+                                new Question(
+                                        chapter,
+                                        item.getText(),
+                                        item.getType(),
+                                        item.getAnswer(),
+                                        item.getExplanation()));
                 for (String choice : item.getChoices()) {
                     choiceRepository.save(new Choice(question, choice));
                 }

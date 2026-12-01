@@ -11,6 +11,7 @@ import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
+// Stores the candidate's target for a learning metric.
 @Entity
 @Table(name = "user_goals")
 public class UserGoal {
@@ -31,24 +32,36 @@ public class UserGoal {
     @Column(name = "target_value", nullable = false)
     private int target;
 
+    // The service subtracts this baseline from metrics that track progress since creation.
     @Column(name = "start_value")
     private Integer startValue;
 
+    // The column remains part of the existing schema.
     @Column(name = "current_value")
     private Integer currentValue;
 
+    // Removed goals are deactivated and filtered from candidate reads.
     @Column(name = "is_active")
     @JdbcTypeCode(SqlTypes.TINYINT)
     private Boolean active;
 
-    @Column(name = "created_at", columnDefinition = "timestamp", insertable = false, updatable = false, nullable = false)
+    @Column(
+            name = "created_at",
+            columnDefinition = "timestamp",
+            insertable = false,
+            updatable = false,
+            nullable = false)
     private LocalDateTime createdAt;
 
-    @Column(name = "updated_at", columnDefinition = "timestamp", insertable = false, updatable = false, nullable = false)
+    @Column(
+            name = "updated_at",
+            columnDefinition = "timestamp",
+            insertable = false,
+            updatable = false,
+            nullable = false)
     private LocalDateTime updatedAt;
 
-    protected UserGoal() {
-    }
+    protected UserGoal() {}
 
     public UserGoal(int userId, String name, String type, int target, Integer startValue) {
         this.userId = userId;
@@ -60,15 +73,27 @@ public class UserGoal {
         this.currentValue = 0;
     }
 
-    public Integer getId() { return id; }
-    public String getName() { return name; }
-    public String getType() { return type; }
-    public int getTarget() { return target; }
+    public Integer getId() {
+        return id;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public String getType() {
+        return type;
+    }
+
+    public int getTarget() {
+        return target;
+    }
 
     public int getStartValue() {
         return startValue == null ? 0 : startValue;
     }
 
+    // The service supplies a new baseline when the metric changes.
     public void update(String name, String type, int target, int startValue) {
         this.name = name;
         this.type = type;

@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
+// Serves dashboard reads and saves the candidate's current selection.
 @RestController
 @RequestMapping("/api/v1")
 public class DashboardController {
@@ -29,6 +30,7 @@ public class DashboardController {
         this.dashboardService = dashboardService;
     }
 
+    // Returns course, lesson, and XP data for the main screen.
     @GetMapping("/dashboard")
     public DashboardResponse dashboard(@AuthenticationPrincipal AccountPrincipal accountPrincipal) {
         return dashboardService.load(accountPrincipal.getUserId());
@@ -40,18 +42,23 @@ public class DashboardController {
     }
 
     @GetMapping("/courses/{id}")
-    public CourseSummary course(@AuthenticationPrincipal AccountPrincipal accountPrincipal, @PathVariable int id) {
+    public CourseSummary course(
+            @AuthenticationPrincipal AccountPrincipal accountPrincipal, @PathVariable int id) {
         return dashboardService.getCourse(accountPrincipal.getUserId(), id);
     }
 
+    // The service checks availability before returning the course's chapters.
     @GetMapping("/courses/{id}/chapters")
-    public List<ChapterSummary> chapters(@AuthenticationPrincipal AccountPrincipal accountPrincipal, @PathVariable int id) {
+    public List<ChapterSummary> chapters(
+            @AuthenticationPrincipal AccountPrincipal accountPrincipal, @PathVariable int id) {
         return dashboardService.listChapters(accountPrincipal.getUserId(), id);
     }
 
+    // The caller's account comes from the authenticated principal.
     @PutMapping("/me/navigation")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void saveNavigation(@AuthenticationPrincipal AccountPrincipal accountPrincipal,
+    public void saveNavigation(
+            @AuthenticationPrincipal AccountPrincipal accountPrincipal,
             @Valid @RequestBody NavigationRequest navigationRequest) {
         dashboardService.saveLocation(accountPrincipal.getUserId(), navigationRequest);
     }
